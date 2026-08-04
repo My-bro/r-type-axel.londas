@@ -25,6 +25,7 @@
 #include <map>
 #include <string>
 #include <memory>
+#include <vector>
 #include <chrono>
 
 class MusicHandler {
