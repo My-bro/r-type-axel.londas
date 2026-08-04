@@ -42,7 +42,14 @@ public:
     void setPosition(sf::Vector2f position);
     sf::Vector2f getPosition();
     void draw(sf::RenderWindow& window);
-    void handleEvent(const sf::Event& event, sf::RenderWindow& window);
+    /**
+     * @brief Traite un évènement du menu.
+     * @param event L'évènement SFML.
+     * @param mousePos Position de la souris en coordonnées monde, déjà
+     *        calculée par l'appelant. La passer évite d'interroger le serveur
+     *        de fenêtres une fois par évènement.
+     */
+    void handleEvent(const sf::Event& event, const sf::Vector2f& mousePos);
     void moveMenu(ClientGameState state);
     void setHoverColor(sf::Color hoverColor);
     sf::Clock& getClock();

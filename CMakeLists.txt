@@ -15,7 +15,10 @@ CPMAddPackage(
     GITHUB_REPOSITORY SFML/SFML
     GIT_TAG 2.6.x
     OPTIONS
-        "SFML_BUILD_AUDIO OFF"
+        # Le client lie sfml-audio (sf::Music, sf::Sound, sf::SoundBuffer) :
+        # le désactiver faisait échouer l'édition de liens sur une
+        # arborescence propre, avec « library 'sfml-audio' not found ».
+        "SFML_BUILD_AUDIO ON"
         "GIT_SHALLOW ON"
         "EXCLUDE_FROM_ALL ON"
         "SYSTEM ON"

@@ -127,20 +127,24 @@ sf::Keyboard::Key GameApp::mapStringToKey(const std::string& key)
 }
 
 void GameApp::processInputs() {
+    // La position de la souris est lue une seule fois par frame.
+    //
+    // sf::Mouse::getPosition est un aller-retour synchrone vers le serveur de
+    // fenêtres. Avant, il y en avait deux par évènement traité — un ici, un
+    // dans Menu::handleEvent. Une rafale d'évènements (touche maintenue,
+    // souris déplacée) multipliait donc ces allers-retours au sein d'une même
+    // frame, et c'est ce qui la faisait sauter dès qu'on jouait.
+    _mousePosition = sf::Mouse::getPosition(_window);
+    const sf::Vector2f worldMouse = _window.mapPixelToCoords(_mousePosition);
+
     // Poll events (menu, close window, etc.)
     sf::Event event;
     while (_window.pollEvent(event)) {
-        _menu.handleEvent(event, _window);
+        _menu.handleEvent(event, worldMouse);
         if (event.type == sf::Event::Closed) {
             _window.close();
         }
-
-        // Check for hover of the lobbys
-        sf::Vector2i mousePosition = sf::Mouse::getPosition(_window);
     }
-
-    // Mouse position
-    _mousePosition = sf::Mouse::getPosition(_window);
 
     // Send keyboard inputs to server
     if (_client) {

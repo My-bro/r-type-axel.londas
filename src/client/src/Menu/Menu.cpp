@@ -62,8 +62,7 @@ void Menu::draw(sf::RenderWindow& window) {
     }
 }
 
-void Menu::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
-    sf::Vector2f mousePos = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+void Menu::handleEvent(const sf::Event& event, const sf::Vector2f& mousePos) {
     isHovered = false;
     for (unsigned int i = 0; i < items.size(); i++) {
         MenuItem &item = items[i];

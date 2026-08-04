@@ -37,6 +37,11 @@ NetworkClient::NetworkClient(unsigned short port_, const std::string& host_) : i
     try {
         socket.open(asio::ip::udp::v4());
         socket.bind(asio::ip::udp::endpoint(asio::ip::udp::v4(), 0));
+        // Envoi non bloquant : send_to est appelé depuis la boucle de rendu.
+        // Si le tampon d'émission du noyau est plein, on préfère perdre le
+        // datagramme plutôt que d'attendre — l'input est réémis à la frame
+        // suivante puisqu'il est lu par scrutation, et l'image ne saute pas.
+        socket.non_blocking(true);
         destination = asio::ip::udp::endpoint(asio::ip::make_address(host), port);
     } catch (const std::exception& e) {
         throw ClientWrongSocket();
@@ -72,12 +77,15 @@ NetworkClient::~NetworkClient()
  */
 void NetworkClient::sendMessage(std::vector<uint8_t> message)
 {
-    try
-    {
-        socket.send_to(asio::buffer(message), destination);
-    }
-    catch(const std::exception& e)
-    {
+    // Surcharge à code d'erreur : pas d'exception à construire et à dérouler
+    // dans la boucle de rendu, qui appelle cette fonction plusieurs fois par
+    // frame.
+    asio::error_code error;
+    socket.send_to(asio::buffer(message), destination, 0, error);
+
+    // Tampon d'émission plein : le datagramme est abandonné sans bruit. Les
+    // touches étant lues par scrutation, l'état repart à la frame suivante.
+    if (error && error != asio::error::would_block && error != asio::error::try_again) {
         std::cerr << ClientWrongSend() << '\n';
     }
 }
