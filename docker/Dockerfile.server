@@ -1,0 +1,59 @@
+# R-Type — serveur de jeu
+#
+# Construction en deux temps : l'image finale ne porte que le binaire et ses
+# bibliothèques d'exécution, pas la chaîne de compilation ni les sources.
+#
+# Le serveur lie SFML — il sait afficher une fenêtre de débogage — même quand
+# il tourne sans écran. Les bibliothèques X11 doivent donc être présentes à
+# l'exécution, sans qu'aucun serveur X ne soit lancé pour autant.
+
+# ----------------------------------------------------------------- build
+
+FROM debian:bookworm-slim AS build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        cmake \
+        git \
+        ca-certificates \
+        libx11-dev libxrandr-dev libxcursor-dev libxi-dev \
+        libudev-dev libgl1-mesa-dev libfreetype-dev \
+        libopenal-dev libvorbis-dev libflac-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY . /src
+
+# yaml-cpp 0.7 déclare une compatibilité CMake antérieure à 3.5, retirée des
+# CMake récents ; la politique est donc rétablie explicitement.
+RUN cmake -S . -B build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DBUILD_CLIENT=OFF \
+        -DBUILD_FLAPPY_BIRD=OFF \
+    && cmake --build build -j "$(nproc)"
+
+# ---------------------------------------------------------------- runtime
+
+FROM debian:bookworm-slim AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libx11-6 libxrandr2 libxcursor1 libxi6 \
+        libudev1 libgl1 libfreetype6 \
+        libopenal1 libvorbisfile3 libflac12 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --create-home --shell /usr/sbin/nologin rtype
+
+WORKDIR /app
+
+# Le serveur lit configuration_files/server.ini depuis son répertoire courant.
+COPY --from=build /src/r-type_server /app/r-type_server
+COPY --from=build /src/configuration_files /app/configuration_files
+
+USER rtype
+
+# 8080 : serveur de salons (TCP). 8090-8100 : parties (UDP).
+EXPOSE 8080/tcp
+EXPOSE 8090-8100/udp
+
+CMD ["/app/r-type_server"]
