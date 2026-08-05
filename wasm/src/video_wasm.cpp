@@ -81,8 +81,6 @@ void Video::ensureElement()
         el.style.objectFit = 'fill';
         el.style.pointerEvents = 'none';
         el.style.display = 'none';
-        // Au-dessus du canvas, sous l'interface de la page.
-        el.style.zIndex = '1';
         document.body.appendChild(el);
 
         store.push(el);
@@ -105,6 +103,12 @@ void Video::draw(sf::RenderWindow &window)
                             bounds.left < view.x && bounds.top < view.y;
     const bool showElement = _visible && insideView;
 
+    // Une vidéo qui couvre presque toute la vue est un décor : elle passe
+    // derrière le canvas, sans quoi elle masquerait l'interface dessinée
+    // par-dessus. Les autres — aperçus de personnage — passent devant.
+    const float coverage = (bounds.width * bounds.height) / (view.x * view.y);
+    const bool backdrop = coverage > 0.8f;
+
     // Le canvas est mis à l'échelle par la page ; on convertit donc les
     // coordonnées monde en pixels CSS à partir de sa taille affichée.
     EM_ASM({
@@ -120,8 +124,10 @@ void Video::draw(sf::RenderWindow &window)
         el.style.width = ($3 * sx) + 'px';
         el.style.height = ($4 * sy) + 'px';
         el.style.display = $7 !== 0 ? 'block' : 'none';
+        // Le canvas est en z-index 1 : 0 le met derrière, 2 devant.
+        el.style.zIndex = $8 !== 0 ? '0' : '2';
     }, _element, bounds.left, bounds.top, bounds.width, bounds.height,
-       view.x, view.y, showElement ? 1 : 0);
+       view.x, view.y, showElement ? 1 : 0, backdrop ? 1 : 0);
 
     // Le poster reste dessiné en dessous : il couvre le temps de chargement
     // de la vidéo, et sert de repli si la lecture est refusée.

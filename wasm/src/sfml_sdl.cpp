@@ -585,11 +585,16 @@ bool RenderWindow::pollEvent(Event &event)
     return false;
 }
 
-void RenderWindow::clear(const Color &color)
+void RenderWindow::clear(const Color &)
 {
     if (!_data)
         return;
-    SDL_SetRenderDrawColor(_data->renderer, color.r, color.g, color.b, color.a);
+
+    // Effacement transparent, quelle que soit la couleur demandée. Les
+    // cinématiques étant des éléments HTML et non des textures, une vidéo de
+    // fond doit pouvoir transparaître à travers le canvas ; un effacement
+    // opaque la masquerait. Le noir de la page fait le fond par défaut.
+    SDL_SetRenderDrawColor(_data->renderer, 0, 0, 0, 0);
     SDL_RenderClear(_data->renderer);
 }
 
