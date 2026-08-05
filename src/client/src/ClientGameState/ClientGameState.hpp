@@ -27,7 +27,9 @@ enum class ClientGameState {
     SELECT_LOBBY,
     WAITING,
     GAME,
-    OPTIONS
+    OPTIONS,
+    /** Partie finie, gagnée ou perdue : on attend que le joueur décide. */
+    GAME_OVER
 };
 
 #endif

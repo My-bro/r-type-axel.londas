@@ -36,8 +36,14 @@ public:
     bool changeMusic(const std::string& filePath);
     // Add a sound effect
     bool addSound(const std::string& key, const std::string& filePath);
-    // Play a sound effect
-    void playSound(const std::string& key);;
+    /**
+     * Joue un bruitage.
+     *
+     * @param gain Facteur appliqué au volume des effets, pour les sons qui
+     *             doivent rester en retrait — le tir se répète cinq fois par
+     *             seconde, il n'a pas à couvrir la musique.
+     */
+    void playSound(const std::string& key, float gain = 1.f);
 
     int getBackgroundMusicVolume() const { return backgroundMusic.getVolume(); }
     void setBackgroundMusicVolume(int volume) { backgroundMusic.setVolume(volume);
@@ -47,7 +53,12 @@ public:
 
 private:
     sf::Music backgroundMusic;
-    int _effectsVolume = 1;
+    /**
+     * Les bruitages sortaient à 1 sur 100 : personne ne les entendait, ni au
+     * menu ni en jeu. À 80 ils tiennent leur place à côté de la musique, que
+     * le réglage général de la page gouverne par ailleurs.
+     */
+    int _effectsVolume = 80;
     int _backgroundVolume = 2;
     std::map<std::string, std::shared_ptr<sf::SoundBuffer>> soundBuffers;
     std::vector<std::shared_ptr<sf::Sound>> sounds; // Store sounds to keep them alive while playing

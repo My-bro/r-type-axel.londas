@@ -38,8 +38,17 @@ void ServerCom::packetListener(NetworkClient *client)
 {
     while (true) {
         std::vector<uint8_t> messages = client->receiveMessage();
-        packet packet = ProtocolClient::deserializePacket(messages);
-        this->queue.push(packet);
+        // Un tampon vide, c'est une socket sans rien à lire ; un tampon
+        // tronqué, c'est un paquet plus gros que BUFFER_SIZE. Ni l'un ni
+        // l'autre ne se déserialise, et aucun des deux ne doit emporter le
+        // fil d'écoute.
+        if (!messages.empty()) {
+            try {
+                this->queue.push(ProtocolClient::deserializePacket(messages));
+            } catch (const std::out_of_range &) {
+                std::cerr << "Paquet incomplet, ignoré" << std::endl;
+            }
+        }
         if (close) {
             break;
         }

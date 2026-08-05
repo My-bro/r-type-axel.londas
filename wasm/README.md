@@ -43,38 +43,67 @@ Correspondances notables :
 
 ## Le transport
 
-Client et serveur tenant dans le même module, il n'y a plus de réseau : le
-transport se réduit à deux files de datagrammes (`wasm/shims/net_bus.hpp`).
+Deux modes, choisis par la page avant qu'elle ne charge le module :
+
+```js
+window.RTYPE_RELAY = '';                          // local
+window.RTYPE_RELAY = 'wss://rtype.exemple.fr';    // en ligne
+```
+
+**En local**, le serveur tourne dans le même module : il n'y a pas de réseau,
+et le transport se réduit à deux files de datagrammes
+(`wasm/shims/net_bus.hpp`).
+
+**En ligne**, les datagrammes sortent par un lien WebSocket
+(`wasm/shims/net_link.hpp`) vers le relais `docker/relay.js`, qui les recopie
+vers la vraie socket du serveur hébergé. Un navigateur n'ouvrant ni socket UDP
+ni socket TCP brute, c'est le seul chemin possible — et il ne coûte rien au
+protocole, les octets passant tels quels.
 
 `wasm/shims/asio.hpp` reproduit les neuf symboles d'asio et les sept méthodes
-de socket que `NetworkClient.cpp` utilise, branchés sur ce bus — `send_to` y
-dépose un datagramme, `receive_from` en retire un. **Le protocole ne change
-pas d'un octet**, et `NetworkClient.cpp` compile sans modification.
+de socket que `NetworkClient.cpp` utilise, et aiguille vers l'un ou l'autre.
+**Le protocole ne change pas d'un octet**, et `NetworkClient.cpp` compile sans
+modification.
 
-Deux composants ont un shim dédié, faute d'équivalent navigateur :
+Trois composants ont un shim dédié, faute d'équivalent navigateur :
 
 | Remplacé      | Pourquoi                                                                |
 | ------------- | ----------------------------------------------------------------------- |
-| `ServerCom`   | écoutait le socket sur un `std::thread` ; lit maintenant le bus directement |
-| `CRoomClient` | sockets TCP POSIX et `sleep_for(2s)` bloquants ; annonce un salon local unique |
+| `ServerCom`   | écoutait le socket sur un `std::thread` ; lit maintenant la file directement |
+| `CRoomClient` | sockets TCP POSIX et `sleep_for(2s)` bloquants ; salon local unique, ou vrais salons par le relais |
 | `Video`       | décodeur maison multi-thread sur 56 Mo de frames ; inerte, voir plus bas |
+
+## Le serveur dans le module
+
+`src/server` rejoint la compilation pour que le mode local ait une partie à
+jouer. Le code de jeu est le même qu'en natif — mêmes composants, mêmes
+systèmes, même protocole ; seule sa mise en marche change :
+
+| Natif                                  | WebAssembly                                    |
+| -------------------------------------- | ---------------------------------------------- |
+| un `std::thread` par salon             | `LocalServer::tick()`, appelé depuis la frame  |
+| `NetworkServer::receiveLoop` sur un fil | `NetworkServer::poll()`, un passage non bloquant |
+| `sf::sleep` entre deux tics            | un accumulateur qui consomme le temps par tics de 20 Hz |
+
+`Server::startGame` a donc été coupée en deux — `setupGame` puis `stepGame` —
+comme `GameApp::run` l'avait été en `tick`. Les deux cibles appellent les
+mêmes fonctions.
+
+Cinq fichiers du serveur restent dehors : `Main.cpp` (un second `main`),
+`Error/` et `Parsing/` (mêmes noms de classes que côté client, donc mêmes
+symboles à l'édition de liens), `CRoomServer.cpp` et `ParsingTcp.cpp`
+(sockets POSIX, doublons), `GameParsing.cpp` (yaml-cpp, que personne
+n'appelle).
 
 ## État
 
-Le client **démarre, rend et atteint l'écran de sélection de personnage**
-dans un navigateur.
+Le client **joue**, dans les deux modes.
 
 ```
-22 / 22 fichiers compilent          rtype.wasm   2,8 Mo
-                                    rtype.js     179 Ko
-                                    rtype.data   6,2 Mo
+114 fichiers compilent              rtype.wasm   3,1 Mo
+                                    rtype.js     186 Ko
+                                    rtype.data   6,5 Mo
 ```
-
-Il manque le serveur pour que la partie démarre vraiment : le client attend
-des paquets que personne n'émet encore. `src/server` fait 7 188 lignes, tourne
-déjà sans fenêtre (`window_flag`) et n'utilise asio que dans `network/` — il
-se compile donc dans le même module, sa boucle devenant un tic à 20 Hz appelé
-depuis la frame du client.
 
 ## Les cinématiques
 

@@ -22,9 +22,17 @@ Gameoverlay::Gameoverlay(sf::Vector2f initialPosition) : position(initialPositio
 }
 
 void Gameoverlay::draw(sf::RenderWindow& window) {
+    // Les positions absolues sont refaites ici, et plus seulement dans move().
+    //
+    // Un élément déplacé par un hook — la flèche de survol, qui suit l'entrée
+    // pointée — ne changeait que de position relative : sa position absolue
+    // restait celle du dernier mouvement du panneau. La flèche paraissait
+    // donc figée en haut à gauche dès que le panneau avait fini de descendre,
+    // et ne se replaçait que pendant l'animation.
+    updateElementsPosition();
+
     for (auto& element : elements) {
         element.second->draw(window);
-        // element->draw(window);
     }
 }
 

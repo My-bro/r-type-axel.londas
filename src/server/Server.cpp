@@ -7,6 +7,8 @@
 
 #include "Server.hpp"
 
+#include <chrono>
+
 Server::Server(bool windows) : _windows(windows) {}
 
 Server::~Server()
@@ -40,6 +42,33 @@ bool Server::isRunning() const
     return this->_running;
 }
 
+void Server::waitForPlayers(Registry &reg)
+{
+    sf::Clock sinceFirstPlayer;
+    bool anyone = false;
+
+    while (this->_running) {
+        const std::size_t clients = reg.get_class_instance<NetworkServer>().getNumberOfClients();
+
+        if (clients >= MAX_PLAYERS) {
+            break;
+        }
+        if (clients >= 1) {
+            if (!anyone) {
+                anyone = true;
+                sinceFirstPlayer.restart();
+            }
+            if (sinceFirstPlayer.getElapsedTime().asSeconds() >= JOIN_GRACE_SECONDS) {
+                std::cout << "Starting with " << clients << " player(s)" << std::endl;
+                break;
+            }
+        }
+        // Le décompte se faisait auparavant à vide, dans une boucle sans
+        // pause : un cœur à 100 % le temps qu'un joueur arrive.
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+}
+
 void Server::startGame(unsigned short port, bool window_flag)
 {
     Registry reg;
@@ -49,12 +78,38 @@ void Server::startGame(unsigned short port, bool window_flag)
 
     reg.get_class_instance<NetworkServer>().start();
 
+    this->waitForPlayers(reg);
+
+    setupGame(reg, window_flag);
+
+    std::size_t next_level = 2;
     while (this->_running) {
-        if (reg.get_class_instance<NetworkServer>().getNumberOfClients() == 2) {
+        sf::Clock clock;
+
+        if (!stepGame(reg, next_level, window_flag)) {
             break;
+        }
+
+        sf::Time elapsed = clock.getElapsedTime();
+        sf::Time frameTime = sf::seconds(FRAME_DURATION);
+        if (elapsed < frameTime) {
+            sf::sleep(frameTime - elapsed);
         }
     }
 
+    if (window_flag) {
+        reg.get_class_instance<sf::RenderWindow>().close();
+    }
+    if (reg.get_class_instance<GameState>().getWin()) {
+        std::cout << "You win" << std::endl;
+    }
+    if (reg.get_class_instance<GameState>().getLose()) {
+        std::cout << "You lose" << std::endl;
+    }
+}
+
+void Server::setupGame(Registry &reg, bool window_flag)
+{
     reg.register_class<GameState>();
     reg.register_class<PacketRepresentation>();
     if (window_flag) {
@@ -167,61 +222,42 @@ void Server::startGame(unsigned short port, bool window_flag)
         reg.add_system<BossMobBullet, Position, Drawable>(boss_mobs_bullets_render_system);
         reg.add_system(display_render_system);
     }
-    std::size_t next_level = 2;
-    bool closed = false;
-    while (true) {
-        sf::Clock clock;
-        sf::Event event;
-        if (window_flag) {
-            while (reg.get_class_instance<sf::RenderWindow>().pollEvent(event)) {
-                if (event.type == sf::Event::Closed) {
-                    closed = true;
-                }
-            }
-            if (closed) {
-                break;
-            }
-        }
-        if (this->_running == false) {
-            break;
-        }
-        if (reg.get_class_instance<GameState>().getWin() || reg.get_class_instance<GameState>().getLose()) {
-            break;
-        }
-        reg.run_systems();
-        network_packet_system(reg);
-        if ((next_level == 2) && (reg.get_class_instance<GameState>().getLevel() == next_level)) {
-            std::cout << "Level 2" << std::endl;
-            spawn_mobs_level_2_system(reg);
-            spawn_turrets_mobs_level_2_system(reg);
-            reg.add_system(spawn_laser_canons_collectables_system);
-            reg.add_system<Mob>(level_2_end_detection_system);
-            next_level = 3;
-        }
-        if ((next_level == 3) && (reg.get_class_instance<GameState>().getLevel() == next_level)) {
-            std::cout << "Level 3" << std::endl;
-            spawn_boss_mob_system(reg);
-            spawn_mobs_level_3_system(reg);
-            spawn_turrets_mobs_level_3_system(reg);
-            reg.add_system(spawn_health_collectables_system);
-            reg.add_system(spawn_health_collectables_system);
-            reg.add_system(spawn_boulders_system);
-            reg.add_system<BossMob>(win_detection_system);
-            next_level = 4;
-        }
-        sf::Time elapsed = clock.getElapsedTime();
-        sf::Time frameTime = sf::seconds(FRAME_DURATION);
-        if (elapsed < frameTime) {
-            sf::sleep(frameTime - elapsed);
-        }
-    }
+}
+
+bool Server::stepGame(Registry &reg, std::size_t &next_level, bool window_flag)
+{
     if (window_flag) {
-        reg.get_class_instance<sf::RenderWindow>().close();
+        sf::Event event;
+        while (reg.get_class_instance<sf::RenderWindow>().pollEvent(event)) {
+            if (event.type == sf::Event::Closed) {
+                return false;
+            }
+        }
     }
-    if (reg.get_class_instance<GameState>().getWin()) {
-        std::cout << "You win" << std::endl;
+    if (reg.get_class_instance<GameState>().getWin() || reg.get_class_instance<GameState>().getLose()) {
+        return false;
     }
-    if (reg.get_class_instance<GameState>().getLose()) {
-        std::cout << "You lose" << std::endl;
+    reg.run_systems();
+    network_packet_system(reg);
+    if ((next_level == 2) && (reg.get_class_instance<GameState>().getLevel() == next_level)) {
+        std::cout << "Level 2" << std::endl;
+        spawn_mobs_level_2_system(reg);
+        spawn_turrets_mobs_level_2_system(reg);
+        reg.add_system(spawn_laser_canons_collectables_system);
+        reg.add_system<Mob>(level_2_end_detection_system);
+        next_level = 3;
     }
+    if ((next_level == 3) && (reg.get_class_instance<GameState>().getLevel() == next_level)) {
+        std::cout << "Level 3" << std::endl;
+        spawn_boss_mob_system(reg);
+        spawn_mobs_level_3_system(reg);
+        spawn_turrets_mobs_level_3_system(reg);
+        // Une seule fois : la ligne était écrite deux fois, ce qui faisait
+        // tomber les soins par paires.
+        reg.add_system(spawn_health_collectables_system);
+        reg.add_system(spawn_boulders_system);
+        reg.add_system<BossMob>(win_detection_system);
+        next_level = 4;
+    }
+    return true;
 }

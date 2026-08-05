@@ -27,8 +27,48 @@ class Server {
         void createLobby(unsigned short port);
         std::vector<unsigned short> getLobbiesPorts() const;
         bool isRunning() const;
+
+        /** Une partie se joue à deux. */
+        static constexpr std::size_t MAX_PLAYERS = 2;
+
+        /**
+         * Délai de courtoisie laissé au second joueur.
+         *
+         * spawn_players_system ne s'exécute qu'une fois, au démarrage : qui
+         * arrive après n'a pas de vaisseau. On attend donc un peu — mais pas
+         * indéfiniment, faute de quoi un joueur seul reste devant un décor
+         * vide, sans mob ni tir.
+         */
+        static constexpr float JOIN_GRACE_SECONDS = 15.f;
+
+        /**
+         * @brief Monte la partie : composants, systèmes, entités du niveau 1.
+         *
+         * Extraite de startGame pour que la cible WebAssembly puisse monter
+         * la même partie sans fil dédié — le serveur y tourne dans le module
+         * du client, cadencé par la frame du navigateur.
+         */
+        static void setupGame(Registry &reg, bool window_flag);
+
+        /**
+         * @brief Un tic de partie : les systèmes, les paquets, les niveaux.
+         *
+         * @return Faux quand la partie est finie — victoire, défaite, ou
+         *         fenêtre de débogage fermée.
+         */
+        static bool stepGame(Registry &reg, std::size_t &next_level, bool window_flag);
+
     private:
         void startGame(unsigned short port, bool window_flag);
+
+        /**
+         * @brief Attend de quoi jouer, sans y passer la nuit.
+         *
+         * Rend la main dès que la table est pleine, ou qu'un joueur patiente
+         * depuis JOIN_GRACE_SECONDS.
+         */
+        void waitForPlayers(Registry &reg);
+
         std::unordered_map<unsigned short, std::thread> _threads;
         std::atomic<bool> _running = true;
         bool _windows;

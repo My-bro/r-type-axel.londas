@@ -67,7 +67,14 @@ void Menu::handleEvent(const sf::Event& event, const sf::Vector2f& mousePos) {
     for (unsigned int i = 0; i < items.size(); i++) {
         MenuItem &item = items[i];
         if (item.text.getGlobalBounds().contains(mousePos)) {
-            arrowSprite.setPosition(item.text.getPosition().x - 300, item.text.getPosition().y - 0);
+            // Placée sur les bornes réellement dessinées, et non sur la
+            // position du texte : à 120 pt, le cadre de glyphes descend bien
+            // plus bas que son point d'ancrage, et la flèche se retrouvait
+            // au-dessus de l'entrée qu'elle désignait.
+            const sf::FloatRect box = item.text.getGlobalBounds();
+            const sf::FloatRect arrowBox = arrowSprite.getGlobalBounds();
+            arrowSprite.setPosition(box.left - arrowBox.width - 40.f,
+                                    box.top + (box.height - arrowBox.height) / 2.f);
             //item.text.setFillColor(hoverColor); // Change color on hover
             if (event.type == sf::Event::MouseButtonPressed && event.mouseButton.button == sf::Mouse::Left) {
                 if (_music != nullptr) {

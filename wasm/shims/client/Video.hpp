@@ -81,6 +81,9 @@ class Video {
     private:
         void ensureElement();
 
+        /** Vrai quand la balise a de quoi afficher et qu'elle avance. */
+        bool isElementPlaying() const;
+
         std::string _name;
         int _element{-1};
         bool _loop{false};

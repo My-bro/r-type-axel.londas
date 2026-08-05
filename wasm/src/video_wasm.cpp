@@ -129,9 +129,41 @@ void Video::draw(sf::RenderWindow &window)
     }, _element, bounds.left, bounds.top, bounds.width, bounds.height,
        view.x, view.y, showElement ? 1 : 0, backdrop ? 1 : 0);
 
-    // Le poster reste dessiné en dessous : il couvre le temps de chargement
-    // de la vidéo, et sert de repli si la lecture est refusée.
-    window.draw(*_sprite);
+    // La politique d'autoplay refuse la première lecture tant que la page
+    // n'a pas été touchée. On la redemande donc tant qu'elle n'a pas pris :
+    // au premier clic, elle passe, et l'appel cesse d'être fait.
+    if (_playing && showElement) {
+        EM_ASM({
+            var el = Module.__rtypeVideos && Module.__rtypeVideos[$0];
+            if (el && el.paused) {
+                var promise = el.play();
+                if (promise && promise.catch) promise.catch(function () {});
+            }
+        }, _element);
+    }
+
+    // Le poster couvre le temps de chargement, et sert de repli si la lecture
+    // est refusée. Mais un décor passe *derrière* le canvas : continuer à l'y
+    // dessiner masquait pour de bon la vidéo qu'il ne devait que remplacer —
+    // le fond étoilé restait donc sur son image fixe, alors qu'il défilait
+    // bel et bien dessous.
+    //
+    // Les aperçus de personnage, eux, passent devant le canvas : la vidéo y
+    // recouvre le poster d'elle-même, et il n'y a rien à retirer.
+    if (!(backdrop && showElement && isElementPlaying()))
+        window.draw(*_sprite);
+}
+
+bool Video::isElementPlaying() const
+{
+    if (_element < 0)
+        return false;
+
+    return EM_ASM_INT({
+        var el = Module.__rtypeVideos && Module.__rtypeVideos[$0];
+        // readyState >= HAVE_CURRENT_DATA : il y a une image à montrer.
+        return (el && !el.paused && el.readyState >= 2) ? 1 : 0;
+    }, _element) != 0;
 }
 
 void Video::Play()

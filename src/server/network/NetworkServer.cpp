@@ -54,7 +54,9 @@ NetworkServer::~NetworkServer() {
  */
 void NetworkServer::start() {
     running = true;
+#ifndef __EMSCRIPTEN__
     receiveThread = std::thread(&NetworkServer::receiveLoop, this);
+#endif
 }
 
 /**
@@ -67,9 +69,10 @@ void NetworkServer::stop() {
     }
 }
 
+#ifndef __EMSCRIPTEN__
 /**
  * @brief Infinite loop for receiving messages.
- * 
+ *
  * This loop checks for incoming messages and pushes them to the SafeQueue.
  */
 void NetworkServer::receiveLoop()
@@ -99,10 +102,42 @@ void NetworkServer::receiveLoop()
         }
     }
 }
+#endif
+
+#ifdef __EMSCRIPTEN__
+/**
+ * @brief Un passage de collecte, appelé depuis la frame du navigateur.
+ *
+ * Même travail que receiveLoop, mais sans fil ni attente : on vide ce qui
+ * est arrivé puis on rend la main. La socket du shim est non bloquante, elle
+ * signale l'absence de datagramme par would_block.
+ */
+void NetworkServer::poll()
+{
+    std::vector<uint8_t> buffer(7910);
+    asio::ip::udp::endpoint senderEndpoint;
+    asio::error_code error;
+
+    while (running) {
+        buffer.resize(7910);
+        size_t length = socket.receive_from(asio::buffer(buffer), senderEndpoint, 0, error);
+        if (error || length == 0) {
+            break;
+        }
+
+        std::string client_id = senderEndpoint.address().to_string() + ":" + std::to_string(senderEndpoint.port());
+        if (destinations.find(client_id) == destinations.end()) {
+            destinations[client_id] = senderEndpoint;
+        }
+        buffer.resize(length);
+        messageQueue.push(std::make_pair(client_id, buffer));
+    }
+}
+#endif
 
 /**
  * @brief Sends a message to all known destinations.
- * 
+ *
  * @param message The message to send as a vector of bytes.
  */
 void NetworkServer::sendMessage(const std::vector<uint8_t>& message)

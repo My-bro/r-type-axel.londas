@@ -1,29 +1,41 @@
-# Pile Portainer — serveur R-Type et son relais WebSocket.
+# Pile Swarm — serveur R-Type et son relais WebSocket.
 #
 # Déploiement : Portainer > Stacks > Add stack > Repository, en pointant sur
-# ce dépôt et ce fichier. Le chemin de contexte est la racine du dépôt, les
-# Dockerfile étant dans docker/.
+# ce dépôt, branche webassembly, chemin docker/stack.yml.
 #
-# Le serveur n'est pas exposé directement : seul le relais l'est, sur 8099.
-# Un navigateur ne pouvant ouvrir ni socket UDP ni socket TCP brute, c'est
-# par là que passent aussi bien les salons que les parties.
+# Pas de `build:` ici : `docker stack deploy` l'ignore sans rien dire. Les
+# images sont construites par .github/workflows/images.yml et publiées sur
+# GHCR — la pile ne fait que les tirer, comme celle de bazarbe.live.
+#
+# Le serveur n'est pas exposé : seul le relais l'est. Un navigateur ne
+# pouvant ouvrir ni socket UDP ni socket TCP brute, c'est par là que passent
+# aussi bien les salons que les parties.
+#
+# La fiche projet est servie en HTTPS, où le navigateur refuse un WebSocket
+# en clair : le relais doit donc être joint en wss://. Les étiquettes Traefik
+# reprennent celles de bazarbe.live — réseau proxy_net, entrypoint websecure,
+# résolveur myresolver.
+#
+# Reste à créer l'enregistrement DNS :
+#
+#   rtype.bazarbe.live.  A  5.135.148.107
+#
+# Rien à surcharger si ce nom convient ; sinon RTYPE_HOST, TRAEFIK_NETWORK
+# et TRAEFIK_CERTRESOLVER sont là pour ça.
 
 services:
   server:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.server
-    image: rtype-server:latest
-    container_name: rtype-server
-    restart: unless-stopped
+    image: ghcr.io/my-bro/rtype-server:latest
     networks:
       - rtype
-    # Aucun port publié : le relais l'atteint par le réseau interne. Ouvrir
-    # l'UDP sur l'extérieur ne servirait à personne, aucun client web ne
-    # sachant s'en servir.
-    expose:
-      - "8080"
-      - "8090-8100"
+    deploy:
+      restart_policy:
+        condition: any
+      # dnsrr plutôt que la VIP par défaut : `server` résout alors droit sur
+      # la tâche, sans passer par IPVS. Le jeu est en UDP et le serveur
+      # identifie ses clients par leur adresse d'expédition — autant ne pas
+      # faire traverser un équilibreur à ces datagrammes.
+      endpoint_mode: dnsrr
     healthcheck:
       test: ["CMD-SHELL", "pgrep r-type_server > /dev/null || exit 1"]
       interval: 30s
@@ -32,25 +44,41 @@ services:
       start_period: 10s
 
   relay:
-    build:
-      context: .
-      dockerfile: Dockerfile.relay
-    image: rtype-relay:latest
-    container_name: rtype-relay
-    restart: unless-stopped
-    depends_on:
-      - server
+    image: ghcr.io/my-bro/rtype-relay:latest
     environment:
-      # Nom de service Docker : la résolution se fait sur le réseau interne.
+      # Nom de service Swarm : la résolution se fait sur le réseau interne.
       GAME_HOST: server
       RELAY_PORT: "8099"
       ALLOWED_TCP: "8080"
       ALLOWED_UDP: "8090,8091,8092,8093,8094,8095,8096,8097,8098,8099,8100"
-    ports:
-      - "8099:8099"
     networks:
       - rtype
+      - proxy
+    # Publié pour la mise au point en clair (ws://5.135.148.107:8099), ce qui
+    # demande d'ouvrir le pare-feu. Une fois le nom en place, Traefik suffit
+    # et ces deux lignes peuvent tomber.
+    ports:
+      - "8099:8099"
+    deploy:
+      restart_policy:
+        condition: any
+      # En Swarm, Traefik lit les étiquettes du service, pas du conteneur :
+      # elles vont donc sous `deploy`, comme dans la pile bazarbe.live.
+      labels:
+        - "traefik.enable=true"
+        - "traefik.docker.network=${TRAEFIK_NETWORK:-proxy_net}"
+        - "traefik.http.routers.rtype.rule=Host(`${RTYPE_HOST:-rtype.bazarbe.live}`)"
+        - "traefik.http.routers.rtype.entrypoints=websecure"
+        - "traefik.http.routers.rtype.tls=true"
+        - "traefik.http.routers.rtype.tls.certresolver=${TRAEFIK_CERTRESOLVER:-myresolver}"
+        - "traefik.http.services.rtype.loadbalancer.server.port=8099"
 
 networks:
+  # Overlay et non bridge : en Swarm, c'est ce qui relie les tâches entre
+  # elles.
   rtype:
-    driver: bridge
+    driver: overlay
+  # Le réseau où Traefik écoute déjà, créé par sa propre pile.
+  proxy:
+    external: true
+    name: "${TRAEFIK_NETWORK:-proxy_net}"

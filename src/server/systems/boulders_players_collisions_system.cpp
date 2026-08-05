@@ -23,10 +23,6 @@ void boulders_players_collisions_system(Registry &r, SparseArray<Position> &posi
         auto &hitbox = hitboxs[i];
         auto &damage = damages[i];
         if (boulder && pos && hitbox && damage) {
-            if (pos.value().getX() < 0) {
-                r.kill_entity(r.entity_from_index(i));
-                continue;
-            }
             for (size_t pi = 0; pi < players.size() && pi < positions.size() && pi < hitboxs.size() && pi < healths.size(); pi++) {
                 auto &player = players[pi];
                 auto &ppos = positions[pi];

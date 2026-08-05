@@ -25,10 +25,10 @@ fi
 
 mkdir -p "$OUT_DIR"
 
-# Quatre ensembles sont écartés : main.cpp cède la place à main_wasm.cpp,
-# ServerCom et CRoomClient à leurs shims sans thread ni socket, et tout
-# VideoComponent au shim inerte — son décodeur maison repose sur des threads
-# et sur 56 Mo de frames.
+# Quatre ensembles sont écartés côté client : main.cpp cède la place à
+# main_wasm.cpp, ServerCom et CRoomClient à leurs shims sans thread ni
+# socket, et tout VideoComponent au shim inerte — son décodeur maison repose
+# sur des threads et sur 56 Mo de frames.
 # mapfile n'existe pas dans le bash 3.2 livré par macOS.
 SRC=()
 while IFS= read -r file; do
@@ -38,9 +38,30 @@ done < <(
         | grep -vE "src/client/main\.cpp|ServerCom/ServerCom\.cpp|TCP/CRoomClient\.cpp|VideoComponent/" \
         | sort
 )
+
+# Le serveur rejoint le module pour que le mode local ait une partie à
+# jouer. Cinq fichiers restent dehors :
+#
+#   Main.cpp             un second main()
+#   Error/, Parsing/     mêmes noms de classes que côté client, donc mêmes
+#                        symboles à l'édition de liens ; rien dans src/server
+#                        ne les inclut
+#   CRoomServer.cpp      sockets TCP POSIX, et le salon local est unique
+#   ParsingTcp.cpp       doublon de celui du client, déjà compilé
+#   GameParsing.cpp      dépend de yaml-cpp, que personne n'appelle
+while IFS= read -r file; do
+    SRC+=("$file")
+done < <(
+    find "$ROOT/src/server" -name "*.cpp" \
+        | grep -vE "src/server/Main\.cpp|src/server/Error/|src/server/Parsing/|network/CRoomServer\.cpp|network/ParsingTcp\.cpp|game_config/GameParsing\.cpp" \
+        | sort
+)
+
 SRC+=(
     "$ROOT/wasm/src/sfml_sdl.cpp"
     "$ROOT/wasm/src/video_wasm.cpp"
+    "$ROOT/wasm/src/net_link.cpp"
+    "$ROOT/wasm/src/local_server.cpp"
     "$ROOT/wasm/main_wasm.cpp"
 )
 
@@ -51,6 +72,9 @@ while IFS= read -r dir; do
     INCLUDES+=(-I"$dir")
 done < <(find "$ROOT/src/client/src" "$ROOT/src/ecs/include" "$ROOT/src/Parsing" -type d)
 INCLUDES+=(-I"$ROOT/src/client")
+# En dernier : les sources du serveur s'incluent entre elles par chemin
+# relatif, seul local_server.cpp a besoin d'y accéder par son nom.
+INCLUDES+=(-I"$ROOT/src/server")
 
 SDL=(
     -sUSE_SDL=2
@@ -70,6 +94,7 @@ em++ \
     "${INCLUDES[@]}" \
     "${SRC[@]}" \
     "${SDL[@]}" \
+    -lwebsocket.js \
     --preload-file "$ROOT/wasm/assets@/asset" \
     --preload-file "$ROOT/configuration_files@/configuration_files" \
     -sMODULARIZE=1 \

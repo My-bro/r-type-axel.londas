@@ -1,7 +1,7 @@
 # Déploiement du serveur
 
-Pile Portainer pour héberger le serveur de jeu et le rendre joignable depuis
-un navigateur.
+Pile Swarm, déployée par Portainer, pour héberger le serveur de jeu et le
+rendre joignable depuis un navigateur.
 
 ## Ce que contient la pile
 
@@ -31,50 +31,130 @@ derrière la même adresse restent deux clients distincts pour le serveur.
 Seuls les ports listés dans `ALLOWED_TCP` et `ALLOWED_UDP` sont routables —
 le relais n'est pas un proxy ouvert.
 
+## Une partie démarre à un joueur
+
+Le serveur attendait exactement deux clients avant de monter la partie, dans
+une boucle sans pause. Un joueur seul restait donc devant un décor vide, sans
+mob ni tir, et un cœur tournait à 100 % pendant ce temps.
+
+Il attend maintenant que la table soit pleine **ou** qu'un joueur patiente
+depuis `Server::JOIN_GRACE_SECONDS` (quinze secondes) — le temps qu'un second
+arrive, sans que le premier reste en plan. Le délai court à partir de
+l'arrivée du premier joueur, pas de la création du salon.
+
+## Les images
+
+`docker stack deploy` **ignore `build:` sans rien dire** : en Swarm, une pile
+tire des images, elle n'en construit pas. `.github/workflows/images.yml` s'en
+charge à chaque poussée sur `webassembly` et publie sur GHCR :
+
+```
+ghcr.io/my-bro/rtype-server:latest
+ghcr.io/my-bro/rtype-relay:latest
+```
+
+Le premier passage prend une dizaine de minutes — le serveur compile SFML
+depuis les sources. Les suivants réutilisent le cache d'Actions.
+
+Les paquets GHCR naissent privés. Le plus simple est de les passer en public
+une fois publiés (*Packages → rtype-server → Package settings → Change
+visibility*) ; sinon, il faut donner à Swarm un identifiant de registre et
+déployer avec `--with-registry-auth`.
+
 ## Déployer
 
 Dans Portainer : **Stacks → Add stack → Repository**, en pointant sur ce
 dépôt, branche `webassembly`, chemin `docker/stack.yml`.
 
-En ligne de commande :
+En ligne de commande, sur la machine :
 
 ```bash
-docker compose -f docker/stack.yml up -d --build
+docker stack deploy -c docker/stack.yml rtype
 ```
 
 Le serveur n'est pas publié sur l'hôte : le relais l'atteint par le réseau
-interne de la pile. Ouvrir l'UDP vers l'extérieur ne servirait à personne,
+overlay de la pile. Ouvrir l'UDP vers l'extérieur ne servirait à personne,
 aucun client web ne sachant s'en servir.
+
+## Mettre derrière HTTPS — indispensable
+
+Une page servie en HTTPS ne peut pas ouvrir de WebSocket en clair : le
+navigateur refuse le contenu mixte. Le portfolio étant sur Cloudflare, la
+démo en ligne **exige** du `wss://`, donc un nom et un certificat — une
+adresse IP nue n'en aura jamais.
+
+Traefik tourne déjà sur la machine, avec `proxy_net` et `myresolver` ; les
+étiquettes de `stack.yml` reprennent celles de la pile `bazarbe.live` et sont
+posées sous `deploy.labels`, seul endroit que Traefik regarde en Swarm.
+
+Il ne reste donc que deux choses :
+
+1. **Un enregistrement DNS** `rtype.bazarbe.live` → `5.135.148.107`.
+2. **Le même nom dans la page de jeu**, à la constante `RELAY` de
+   `public/rtype/index.html` du portfolio.
+
+Si le nom doit changer, `RTYPE_HOST`, `TRAEFIK_NETWORK` et
+`TRAEFIK_CERTRESOLVER` sont surchargeables depuis Portainer.
+
+Tant que ce n'est pas fait, le bouton « En ligne » affiche « Serveur
+injoignable » et propose de jouer en local — la page vérifie le relais avant
+de télécharger les 13 Mo du moteur.
 
 ## Ouvrir le pare-feu
 
-Un seul port entrant :
+Rien à ouvrir pour le `wss://` : il passe par le 443 de Traefik, déjà ouvert.
+
+Le port 8099 n'est publié que pour la mise au point en clair, et le
+pare-feu le bloque aujourd'hui. Pour s'en servir :
 
 ```bash
 ufw allow 8099/tcp
 ```
 
-## Mettre derrière HTTPS
+### Essayer avant d'avoir un nom
 
-Une page servie en HTTPS ne peut pas ouvrir de WebSocket en clair : le
-navigateur refuse le contenu mixte. Le portfolio étant sur Cloudflare, il
-faut donc du `wss://`, ce qui suppose un reverse proxy avec certificat —
-Traefik ou Caddy devant le relais, par exemple :
+Le relais reste publié en clair sur 8099. Depuis une page en `http://`
+(`npm run dev`, donc), on peut viser directement :
 
 ```
-rtype.tondomaine.fr {
-    reverse_proxy relay:8099
-}
+http://localhost:3000/rtype/index.html?mode=online&relay=ws://5.135.148.107:8099
 ```
 
-Sans cela, la démo en ligne ne fonctionnera que depuis une page en `http://`.
+Le paramètre `relay` n'est accepté que s'il commence par `ws://` ou `wss://`.
+
+## Redémarrer tous les jours
+
+`CRoomServer` prend un port dans sa liste à chaque session créée et ne le
+rend jamais — même quand la partie est finie et que son fil s'est arrêté.
+Après onze sessions, « Add a session » ne répond donc plus, et les salons
+morts restent affichés.
+
+En attendant que les ports soient recyclés proprement, un redémarrage
+quotidien remet le compteur à zéro. Sur la machine, en tant que root :
+
+```bash
+echo '0 5 * * * root docker service update --force rtype_server >/dev/null 2>&1' > /etc/cron.d/rtype-restart
+```
+
+Cinq heures du matin : personne ne joue, et le service repart en une
+quinzaine de secondes. Le relais n'a pas besoin d'être touché — il rouvre
+ses ponts à la demande, et une partie en cours à cette heure-là serait de
+toute façon interrompue par le serveur.
+
+Si la pile a été déployée sous un autre nom que `rtype`, adapter
+`rtype_server` en conséquence : `docker service ls` donne les noms réels.
 
 ## Vérifier
 
 ```bash
-curl http://5.135.148.107:8099/health          # doit répondre « ok »
-docker compose -f docker/stack.yml logs -f relay
+curl https://rtype.bazarbe.live/health         # doit répondre « ok »
+docker service logs -f rtype_relay
 ```
+
+Le relais journalise chaque pont qu'il ouvre — `pont tcp ouvert vers
+server:8080` quand un joueur entre dans les salons, `pont udp ouvert vers
+server:8100` quand il rejoint une partie. Deux lignes qui disent que le
+chemin complet fonctionne.
 
 ## Construction
 

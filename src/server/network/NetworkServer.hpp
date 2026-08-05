@@ -71,6 +71,18 @@ public:
      */
     void stop();
 
+#ifdef __EMSCRIPTEN__
+    /**
+     * @brief Collecte les datagrammes en attente, sans bloquer.
+     *
+     * Cible WebAssembly : il n'y a pas de fil dédié à l'écoute — std::thread
+     * y demande SharedArrayBuffer et des en-têtes COOP/COEP. La boucle de
+     * réception devient donc un passage appelé depuis la frame du
+     * navigateur, ce que permet la socket non bloquante du shim asio.
+     */
+    void poll();
+#endif
+
     /**
      * @brief Sends a message to all connected clients.
      * @param message A vector of bytes representing the message to be sent.
@@ -124,11 +136,16 @@ public:
     void leaveLobby(const std::string& lobby_id, const std::string& client_id);
 
 private:
+#ifndef __EMSCRIPTEN__
     /**
      * @brief Continuously listens for incoming messages in a separate thread.
      * Processes and adds received messages to the message queue.
+     *
+     * Absente de la cible WebAssembly : poll() en tient lieu, et la socket
+     * du shim n'expose pas le available() qu'attend cette boucle.
      */
     void receiveLoop();
+#endif
 
     asio::io_context io_context; /**< The ASIO context used for managing I/O operations. */
     asio::ip::udp::socket socket; /**< The UDP socket for sending and receiving data. */

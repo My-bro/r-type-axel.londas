@@ -25,6 +25,34 @@
 #include "TextureHandler.hpp"
 #include <sstream>
 #include <iomanip>
+#include <memory>
+
+namespace {
+
+/**
+ * @brief Range la flèche de survol à gauche d'une entrée, centrée sur elle.
+ *
+ * Le calcul part des bornes réellement dessinées, et non de la position
+ * relative : un sf::Text ne commence pas là où on le place — son cadre de
+ * glyphes est décalé vers le bas —, si bien que la flèche se retrouvait au
+ * -dessus du libellé plutôt qu'en face.
+ *
+ * Le résultat est reconverti en position relative, seul repère que connaisse
+ * un élément de panneau.
+ */
+void placeArrow(Gameoverlay &overlay, const std::shared_ptr<OverlayElement> &arrow,
+                const sf::FloatRect &target)
+{
+    const sf::FloatRect box = arrow->getGlobalBounds();
+    const sf::Vector2f origin = overlay.getPosition();
+
+    arrow->updateRelativePosition({
+        target.left - box.width - 30.f - origin.x,
+        target.top + (target.height - box.height) / 2.f - origin.y,
+    });
+}
+
+}
 
 void initializeOverlayElements(Gameoverlay& overlay, const sf::Vector2f& screenSize, sf::Texture *texturePilot) {
 
@@ -113,6 +141,12 @@ void GameApp::initializeResources(int ac, char** av) {
     _HealthCollectableData.setTexture(_textureHandler.getTexture("health_collectable"));
 
     _MobData.setTexture(_textureHandler.getTexture("mob"));
+    // Les points de vie de départ, tels que les systèmes de spawn les
+    // donnent : c'est à eux que les barres se comparent, le paquet ne
+    // transportant que la valeur courante.
+    _PlayerData.setMaxHealth(200);
+    _MobData.setMaxHealth(100);
+    _BossData.setMaxHealth(1000);
     _MobBulletData.setTexture(_textureHandler.getTexture("bullet_enemy"));
 
     _TurretData.setTexture(_textureHandler.getTexture("turret"));
@@ -139,6 +173,11 @@ void GameApp::initializeResources(int ac, char** av) {
         exit(-1);
     }
     if (!_music->addSound("gunshoot", "asset/sound/effect/shootgun.wav")) {
+        exit(-1);
+    }
+    // Le même fichier que le survol, joué plus fort : c'est le seul bruitage
+    // de fin dont dispose le jeu.
+    if (!_music->addSound("gameover", "asset/sound/effect/over.wav")) {
         exit(-1);
     }
 
@@ -177,6 +216,7 @@ void GameApp::initializeResources(int ac, char** av) {
 
     // Initialize lobby
     initializeOverlayLobby();
+    initializeOverlayGameOver();
 
     // Initialize video
     initializeOverlaySelecPlayer();
@@ -292,7 +332,7 @@ void GameApp::initializaOverlayOptions(void)
     });
 
     _options.addElement("EffectVolume:", sf::Text("Effect Volume", font, 80), sf::Color::Yellow, 0, {900, 100}, [](sf::Text& text) {});
-    _options.addElement("EffectVolumeValue", sf::Text("30", font, 30), sf::Color::Yellow, 0, {1500, 285}, [](sf::Text& text) {});
+    _options.addElement("EffectVolumeValue", sf::Text(std::to_string(_music->getEffectsVolume()), font, 30), sf::Color::Yellow, 0, {1500, 285}, [](sf::Text& text) {});
     _options.addElement("HorizontalSliderEffect", sf::RectangleShape(sf::Vector2f(500, 10)), sf::Color::Yellow, 0, {900, 300}, [](sf::RectangleShape& rect) {
     });
     int initialEffectVolume = _music->getEffectsVolume();
@@ -460,8 +500,7 @@ void GameApp::initializeOverlaySelecPlayer(void)
             if (video->getSprite().getGlobalBounds().contains(worldPos)) {
                 try {
                     auto &text = _choosePlayer.at(label);
-                    arrow->updateRelativePosition(
-                        {text->relativePosition.x - 155.f, text->relativePosition.y + 2.f});
+                    placeArrow(_choosePlayer, arrow, text->getGlobalBounds());
                     arrow->setColor(sf::Color::Yellow);
                     return;
                 } catch (const std::out_of_range &) {
@@ -550,6 +589,80 @@ void GameApp::initializeOverlaySelecPlayer(void)
 }
 
 
+void GameApp::initializeOverlayGameOver(void)
+{
+    // Garé bien au-dessus de la vue : il descend quand la partie s'achève,
+    // comme les autres panneaux.
+    _gameOver = Gameoverlay(sf::Vector2f(0, -1200));
+
+    _gameOver.addElement("Title", sf::Text("GAME OVER", font, 130), sf::Color::Red, 0, {560, 300}, [](sf::Text&) {});
+    _gameOver.addElement("Replay", sf::Text("Rejouer", font, 80), sf::Color::Yellow, 0, {700, 550}, [](sf::Text&) {});
+    _gameOver.addElement("Quit", sf::Text("Menu", font, 80), sf::Color::Yellow, 0, {700, 700}, [](sf::Text&) {});
+
+    sf::Sprite overArrow;
+    if (_textureHandler.getTexture("arrow") != nullptr) {
+        overArrow.setTexture(*_textureHandler.getTexture("arrow"));
+        overArrow.setScale(0.25f, 0.25f);
+    }
+    _gameOver.addElement("Arrow", overArrow, sf::Color::Transparent, 0, {0, 0}, [](sf::Sprite&) {});
+
+    _gameOver.addHook("Arrow", [this]() {
+        const sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
+        auto &arrow = _gameOver.at("Arrow");
+
+        for (const auto &name : {"Replay", "Quit"}) {
+            auto &item = _gameOver.at(name);
+            if (item->getGlobalBounds().contains(worldPos)) {
+                placeArrow(_gameOver, arrow, item->getGlobalBounds());
+                arrow->setColor(sf::Color::Yellow);
+                return;
+            }
+        }
+        arrow->setColor(sf::Color::Transparent);
+    });
+
+    _gameOver.addHook("Replay", [this]() {
+        const sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
+        auto &text = std::dynamic_pointer_cast<OverlayElementTemplate<sf::Text>>(_gameOver.at("Replay"))->element;
+        if (text.getGlobalBounds().contains(worldPos) && sf::Mouse::isButtonPressed(sf::Mouse::Left)) {
+            if (_music != nullptr) {
+                _music->playSound("selected");
+            }
+            restartSession();
+        }
+    });
+
+    _gameOver.addHook("Quit", [this]() {
+        const sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
+        auto &text = std::dynamic_pointer_cast<OverlayElementTemplate<sf::Text>>(_gameOver.at("Quit"))->element;
+        if (text.getGlobalBounds().contains(worldPos) && sf::Mouse::isButtonPressed(sf::Mouse::Left)) {
+            if (_music != nullptr) {
+                _music->playSound("selected");
+            }
+            restartSession();
+            _state = ClientGameState::MENU;
+            _menu._haveBeenSelected = true;
+        }
+    });
+
+    _gameOver.addHook("DropDown", [this]() {
+        const sf::Time elapsed = _gameOver.getClock().getElapsedTime();
+        if (_state == ClientGameState::GAME_OVER) {
+            _gameOver._haveBeenSelected = true;
+            if (elapsed.asMilliseconds() > 10 && _gameOver.getPosition().y < 0) {
+                _gameOver.move({0, 40});
+                _gameOver.getClock().restart();
+            }
+        }
+        if (_state != ClientGameState::GAME_OVER && _gameOver._haveBeenSelected) {
+            if (elapsed.asMilliseconds() > 10 && _gameOver.getPosition().y > -1200) {
+                _gameOver.move({0, -40});
+                _gameOver.getClock().restart();
+            }
+        }
+    });
+}
+
 /** Relit la liste des salons auprès du serveur de rooms. */
 void GameApp::refreshLobbies()
 {
@@ -572,7 +685,7 @@ void GameApp::initializeOverlayLobby(void)
             if (_roomClient->isConnected) {
                 _roomClient->CreateLobby();
                 // La session n'est pas listée dans la foulée : on rafraîchit
-                // trois secondes plus tard, le temps que le serveur l'inscrive.
+                // une seconde plus tard, le temps que le serveur l'inscrive.
                 _lobbyRefreshPending = true;
                 _lobbyRefreshClock.restart();
             }
@@ -612,8 +725,7 @@ void GameApp::initializeOverlayLobby(void)
             try {
                 auto &item = _selectLobby.at(name);
                 if (item->getGlobalBounds().contains(worldPos)) {
-                    arrow->updateRelativePosition(
-                        {item->relativePosition.x - 180.f, item->relativePosition.y + 8.f});
+                    placeArrow(_selectLobby, arrow, item->getGlobalBounds());
                     arrow->setColor(sf::Color::Yellow);
                     return;
                 }
@@ -637,7 +749,7 @@ void GameApp::initializeOverlayLobby(void)
 
     _selectLobby.addHook("RefreshLobby", [this]() {
         // Rafraîchissement différé demandé par la création d'une session.
-        if (_lobbyRefreshPending && _lobbyRefreshClock.getElapsedTime().asSeconds() >= 3.f) {
+        if (_lobbyRefreshPending && _lobbyRefreshClock.getElapsedTime().asSeconds() >= 1.f) {
             _lobbyRefreshPending = false;
             refreshLobbies();
         }

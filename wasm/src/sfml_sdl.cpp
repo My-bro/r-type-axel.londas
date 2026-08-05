@@ -18,6 +18,8 @@
 **    que la chaîne, la taille et la police ne bougent pas.
 */
 
+#include <emscripten/em_js.h>
+
 #include <SDL.h>
 #include <SDL_image.h>
 #include <SDL_mixer.h>
@@ -201,6 +203,57 @@ VideoMode VideoMode::getDesktopMode()
 
 // ============================================================ Keyboard/Mouse
 
+/*
+** Les lettres suivent la disposition du clavier, pas la position des touches.
+**
+** SDL indexe son état clavier par scancode, c'est-à-dire par emplacement
+** physique : SDL_SCANCODE_Z désigne la touche marquée Z sur un QWERTY, donc
+** celle marquée W sur un AZERTY. Le jeu, lui, parle de lettres — ZQSD dans
+** inputs.ini —, si bien qu'un joueur en AZERTY se retrouvait à jouer la
+** disposition américaine.
+**
+** SDL_GetScancodeFromKey ne sauve pas la mise : sous Emscripten, la table de
+** correspondance est celle d'un clavier américain, quelle que soit la
+** disposition réelle. On lit donc directement KeyboardEvent.key, que le
+** navigateur donne déjà traduit, et on tient notre propre état.
+**
+** Les autres touches — espace, flèches, modificateurs — occupent le même
+** emplacement partout : elles restent sur le scancode.
+*/
+namespace priv {
+
+/** Un octet par caractère ASCII minuscule. */
+static unsigned char g_layoutKeys[128] = {0};
+
+EM_JS(void, installLayoutKeys, (unsigned char *table), {
+    var mark = function (event, down) {
+        var key = event.key;
+        if (typeof key !== 'string' || key.length !== 1)
+            return;
+        var code = key.toLowerCase().charCodeAt(0);
+        if (code < 128)
+            HEAPU8[table + code] = down ? 1 : 0;
+    };
+
+    // En capture : la page hôte pourrait arrêter la propagation.
+    addEventListener('keydown', function (e) { mark(e, true); }, true);
+    addEventListener('keyup', function (e) { mark(e, false); }, true);
+    // Sans cela, une touche maintenue au moment où l'onglet perd le focus
+    // resterait enfoncée pour toujours.
+    addEventListener('blur', function () { HEAPU8.fill(0, table, table + 128); });
+});
+
+static void ensureLayoutKeys()
+{
+    static bool installed = [] {
+        installLayoutKeys(g_layoutKeys);
+        return true;
+    }();
+    (void)installed;
+}
+
+}
+
 static SDL_Scancode toScancode(Keyboard::Key key)
 {
     if (key >= Keyboard::A && key <= Keyboard::Z)
@@ -251,6 +304,12 @@ static Keyboard::Key fromScancode(SDL_Scancode code)
 
 bool Keyboard::isKeyPressed(Key key)
 {
+    // Une lettre se juge sur le caractère produit, pas sur l'emplacement.
+    if (key >= Keyboard::A && key <= Keyboard::Z) {
+        priv::ensureLayoutKeys();
+        return priv::g_layoutKeys['a' + (key - Keyboard::A)] != 0;
+    }
+
     const SDL_Scancode code = toScancode(key);
     if (code == SDL_SCANCODE_UNKNOWN)
         return false;
@@ -484,10 +543,17 @@ void RenderWindow::create(VideoMode mode, const std::string &title)
     if (!priv::ensureSdl())
         return;
 
+    // Un canal alpha sur le tampon de dessin, sans quoi le canvas est opaque
+    // et rien ne peut apparaître derrière lui. La vidéo de décor est une
+    // balise HTML posée en dessous : c'est cet attribut qui la rend visible,
+    // l'effacement transparent de clear() ne suffisant pas à lui seul.
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+
     auto data = std::make_unique<priv::WindowData>();
     data->window = SDL_CreateWindow(
         title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        static_cast<int>(mode.width), static_cast<int>(mode.height), SDL_WINDOW_SHOWN);
+        static_cast<int>(mode.width), static_cast<int>(mode.height),
+        SDL_WINDOW_SHOWN | SDL_WINDOW_OPENGL);
     if (!data->window) {
         std::cerr << "SDL_CreateWindow: " << SDL_GetError() << '\n';
         return;

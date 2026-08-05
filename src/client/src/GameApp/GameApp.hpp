@@ -29,6 +29,7 @@
 #include "TextureHandler.hpp"
 #include "Video.hpp"
 #include "CRoomClient.hpp"
+#include <functional>
 #include <memory>
 
 /**
@@ -50,6 +51,16 @@ public:
      * un while, il faut lui rendre la main à chaque frame.
      */
     void tick();
+
+    /**
+     * @brief Ce qu'il faut faire pour qu'une nouvelle partie soit possible.
+     *
+     * En natif, rien : le serveur vit dans son propre processus et le joueur
+     * choisit un autre salon. La cible WebAssembly y remonte en revanche son
+     * serveur embarqué, celui de la partie précédente s'étant arrêté sur la
+     * défaite. Laissée vide, la reprise se contente de ramener au salon.
+     */
+    static std::function<void()> onRestart;
 
 private:
     // Window & View
@@ -108,6 +119,10 @@ private:
     Gameoverlay _choosePlayer;
     Gameoverlay _selectLobby;
     Gameoverlay _options;
+    Gameoverlay _gameOver;
+
+    /** Voir Outcome dans ProtocolClient.hpp. */
+    uint8_t _outcome = PLAYING;
 
     std::unordered_map<std::string, std::string> _clientSettings;
 
@@ -156,6 +171,13 @@ private:
     void initializeOverlaySelecPlayer(void);
     void initializaOverlayOptions(void);
     void initializeOverlayLobby(void);
+    void initializeOverlayGameOver(void);
+
+    /** Referme la partie en cours et ramène au choix du salon. */
+    void restartSession(void);
+
+    /** Vide tous les sprites de jeu : l'épave ne doit pas suivre. */
+    void clearEntities(void);
     void getInputs(NetworkClient &client);
     void getElements();
     void processInputs();

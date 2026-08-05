@@ -42,7 +42,7 @@ bool MusicHandler::addSound(const std::string& key, const std::string& filePath)
     return true;
 }
 
-void MusicHandler::playSound(const std::string& key) {
+void MusicHandler::playSound(const std::string& key, float gain) {
     auto now = std::chrono::steady_clock::now();
     auto it = lastPlayTime.find(key);
     if (it != lastPlayTime.end()) {
@@ -57,7 +57,7 @@ void MusicHandler::playSound(const std::string& key) {
     if (bufferIt != soundBuffers.end()) {
         auto sound = std::make_shared<sf::Sound>();
         sound->setBuffer(*bufferIt->second);
-        sound->setVolume(_effectsVolume);
+        sound->setVolume(_effectsVolume * gain);
         sound->play();
         sounds.push_back(sound); // Store the sound to keep it alive
     }

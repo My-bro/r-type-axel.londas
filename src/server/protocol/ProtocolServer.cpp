@@ -21,102 +21,72 @@
 
 #include "ProtocolServer.hpp"
 
+#include <algorithm>
+
+namespace {
+
+/**
+ * Écrit un compteur, puis exactement le nombre d'éléments annoncé.
+ *
+ * Le compteur tient sur un octet, la liste non. Au-delà de 255 entités
+ * d'une même sorte — ce qu'une salve nourrie de balles atteint vite —,
+ * l'annonce et le contenu ne décrivaient plus le même paquet : le client
+ * lisait 44 balles là où le serveur en avait écrit 300, puis prenait les
+ * octets de la 45ᵉ pour le champ suivant. Tout le reste du paquet partait
+ * de travers, et les compteurs tirés de ces octets faisaient dimensionner
+ * des vecteurs absurdes.
+ *
+ * Le compteur fait donc foi. Le surplus reste au sol : une balle
+ * manquante à l'écran vaut mieux qu'une partie qui s'arrête.
+ */
+template <typename T, typename Serializer>
+void writeList(std::vector<uint8_t>& buffer, uint8_t count,
+               const std::vector<T>& items, Serializer serializeOne)
+{
+    const std::size_t written = std::min<std::size_t>(count, items.size());
+
+    buffer.push_back(static_cast<uint8_t>(written));
+    for (std::size_t i = 0; i < written; ++i) {
+        serializeOne(items[i], buffer);
+    }
+}
+
+}
+
 std::vector<uint8_t> ProtocolServer::serializePacket(const server_protocol::packet& pkt) {
     std::vector<uint8_t> buffer;
 
     buffer.push_back(static_cast<uint8_t>(pkt.message_id >> 8));
     buffer.push_back(static_cast<uint8_t>(pkt.message_id & 0xFF));
     buffer.push_back(pkt.level);
+    buffer.push_back(pkt.outcome);
 
-    buffer.push_back(pkt.player_count);
-    for (const auto& player : pkt.players) {
-        serializePlayerData(player, buffer);
-    }
-
-    buffer.push_back(pkt.player_animation_count);
-    for (const auto& animation : pkt.players_animations) {
-        serializePlayerAnimation(animation, buffer);
-    }
-
-    buffer.push_back(pkt.player_bullet_count);
-    for (const auto& bullet : pkt.player_bullets) {
-        serializePlayerBulletData(bullet, buffer);
-    }
-
-    buffer.push_back(pkt.player_laser_count);
-    for (const auto& laser : pkt.player_lasers) {
-        serializePlayerLaserData(laser, buffer);
-    }
-
-    buffer.push_back(pkt.enemy_count);
-    for (const auto& enemy : pkt.enemies) {
-        serializeMobData(enemy, buffer);
-    }
-
-    buffer.push_back(pkt.enemy_animation_count);
-    for (const auto& anim : pkt.enemies_animations) {
-        serializeMobAnimation(anim, buffer);
-    }
-
-    buffer.push_back(pkt.enemy_bullet_count);
-    for (const auto& bullet : pkt.enemy_bullets) {
-        serializeMobBulletData(bullet, buffer);
-    }
-
-    buffer.push_back(pkt.turret_count);
-    for (const auto& turret : pkt.turrets) {
-        serializeTurretData(turret, buffer);
-    }
-
-    buffer.push_back(pkt.turret_animation_count);
-    for (const auto& anim : pkt.turrets_animations) {
-        serializeTurretAnimation(anim, buffer);
-    }
-
-    buffer.push_back(pkt.turret_bullet_count);
-    for (const auto& bullet : pkt.turret_bullets) {
-        serializeTurretBulletData(bullet, buffer);
-    }
-
-    buffer.push_back(pkt.boulder_count);
-    for (const auto& boulder : pkt.boulders) {
-        serializeBoulderData(boulder, buffer);
-    }
-
-    buffer.push_back(pkt.health_collectable_count);
-    for (const auto& collectable : pkt.health_collectables) {
-        serializeHealthCollectableData(collectable, buffer);
-    }
-
-    buffer.push_back(pkt.laser_collectable_count);
-    for (const auto& collectable : pkt.laser_collectables) {
-        serializeLaserCollectableData(collectable, buffer);
-    }
-
-    buffer.push_back(pkt.boss_count);
-    for (const auto& boss : pkt.bosses) {
-        serializeBossData(boss, buffer);
-    }
-
-    buffer.push_back(pkt.boss_animation_count);
-    for (const auto& anim : pkt.bosses_animations) {
-        serializeBossAnimation(anim, buffer);
-    }
-
-    buffer.push_back(pkt.boss_bullet_count);
-    for (const auto& bullet : pkt.boss_bullets) {
-        serializeBossBulletData(bullet, buffer);
-    }
-
-    buffer.push_back(pkt.boss_bullet_animation_count);
-    for (const auto& anim : pkt.boss_bullets_animations) {
-        serializeBossBulletAnimation(anim, buffer);
-    }
+    writeList(buffer, pkt.player_count, pkt.players, serializePlayerData);
+    writeList(buffer, pkt.player_animation_count, pkt.players_animations, serializePlayerAnimation);
+    writeList(buffer, pkt.player_bullet_count, pkt.player_bullets, serializePlayerBulletData);
+    writeList(buffer, pkt.player_laser_count, pkt.player_lasers, serializePlayerLaserData);
+    writeList(buffer, pkt.enemy_count, pkt.enemies, serializeMobData);
+    writeList(buffer, pkt.enemy_animation_count, pkt.enemies_animations, serializeMobAnimation);
+    writeList(buffer, pkt.enemy_bullet_count, pkt.enemy_bullets, serializeMobBulletData);
+    writeList(buffer, pkt.turret_count, pkt.turrets, serializeTurretData);
+    writeList(buffer, pkt.turret_animation_count, pkt.turrets_animations, serializeTurretAnimation);
+    writeList(buffer, pkt.turret_bullet_count, pkt.turret_bullets, serializeTurretBulletData);
+    writeList(buffer, pkt.boulder_count, pkt.boulders, serializeBoulderData);
+    writeList(buffer, pkt.health_collectable_count, pkt.health_collectables, serializeHealthCollectableData);
+    writeList(buffer, pkt.laser_collectable_count, pkt.laser_collectables, serializeLaserCollectableData);
+    writeList(buffer, pkt.boss_count, pkt.bosses, serializeBossData);
+    writeList(buffer, pkt.boss_animation_count, pkt.bosses_animations, serializeBossAnimation);
+    writeList(buffer, pkt.boss_bullet_count, pkt.boss_bullets, serializeBossBulletData);
+    writeList(buffer, pkt.boss_bullet_animation_count, pkt.boss_bullets_animations, serializeBossBulletAnimation);
 
     return buffer;
 }
 
 server_protocol::Input ProtocolServer::deserializePacket(const std::vector<uint8_t>& buffer) {
+    // Un datagramme vide n'est l'entrée de personne.
+    if (buffer.empty()) {
+        return server_protocol::Input::NONE;
+    }
     return static_cast<server_protocol::Input>(buffer[0]);
 }
 

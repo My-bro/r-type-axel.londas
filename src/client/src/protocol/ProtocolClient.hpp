@@ -120,9 +120,18 @@ struct BossBulletAnimation {
     float animation_speed = 1.0f;
 };
 
+/** Où en est la partie, tel que le serveur l'annonce. */
+enum Outcome : uint8_t {
+    PLAYING = 0,
+    LOST = 1,
+    WON = 2
+};
+
 struct packet {
     uint16_t message_id;
     uint8_t level;
+    /** Voir Outcome. */
+    uint8_t outcome = PLAYING;
 
     uint8_t player_count;
     std::vector<PlayerData> players;

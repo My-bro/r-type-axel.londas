@@ -1,0 +1,78 @@
+# Images du serveur et du relais, publiées sur GHCR.
+#
+# La pile tourne en Swarm, et `docker stack deploy` ignore `build:` sans rien
+# dire : les images doivent donc exister avant le déploiement. C'est aussi
+# préférable — le serveur compile SFML depuis les sources, ce qu'on ne veut
+# pas faire tourner sur la machine de production à chaque mise à jour.
+
+name: Images Docker
+
+on:
+  push:
+    branches: [webassembly]
+    paths:
+      - "src/**"
+      - "cmake/**"
+      - "configuration_files/**"
+      - "CMakeLists.txt"
+      - "docker/**"
+      - ".github/workflows/images.yml"
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  # En dur et en minuscules : github.repository_owner rend « My-bro », et un
+  # chemin d'image ne supporte pas la majuscule.
+  OWNER: my-bro
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      # Le serveur met une dizaine de minutes à compiler, le relais quelques
+      # secondes : les échouer ensemble ne rendrait service à personne.
+      fail-fast: false
+      matrix:
+        include:
+          - name: rtype-server
+            context: .
+            dockerfile: docker/Dockerfile.server
+          - name: rtype-relay
+            context: docker
+            dockerfile: docker/Dockerfile.relay
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.OWNER }}/${{ matrix.name }}
+          tags: |
+            type=raw,value=latest
+            type=sha,format=long
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Le cache épargne la reconstruction de SFML quand seul le code du
+          # jeu a bougé.
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

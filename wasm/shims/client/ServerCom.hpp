@@ -16,7 +16,9 @@
 #ifndef INCLUDED_SERVERCOM_HPP
 #define INCLUDED_SERVERCOM_HPP
 
+#include <cstdio>
 #include <optional>
+#include <stdexcept>
 
 #include "NetworkClient.hpp"
 #include "ProtocolClient.hpp"
@@ -49,7 +51,19 @@ public:
         if (message.empty())
             return std::nullopt;
 
-        return ProtocolClient::deserializePacket(message);
+        try {
+            return ProtocolClient::deserializePacket(message);
+        } catch (const std::out_of_range &) {
+            // Paquet tronqué : on saute cette image plutôt que de lire
+            // après la fin du tampon. Voir ProtocolClient.cpp.
+            //
+            // La taille est dite, car c'est elle qui renseigne : si elle
+            // vaut BUFFER_SIZE, le paquet ne tenait pas dans le tampon et
+            // aucun ne tiendra — le jeu se figerait sans autre signe.
+            std::fprintf(stderr, "R-Type: paquet incomplet (%zu octets), ignoré\n",
+                         message.size());
+            return std::nullopt;
+        }
     }
 };
 

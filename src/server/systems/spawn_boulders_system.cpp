@@ -17,7 +17,9 @@
 void spawn_boulders_system(Registry &r) {
     static std::random_device rd;
     static std::mt19937 gen(rd());
-    static std::uniform_int_distribution<int> x_dist(0, 760);
+    // Sur toute la largeur du monde, et non sur ses 760 premières unités :
+    // les astéroïdes ne tombaient que dans le tiers gauche de l'écran.
+    static std::uniform_int_distribution<int> x_dist(100, 1820);
 
     static auto last_spawn_time = std::chrono::steady_clock::now();
     auto current_time = std::chrono::steady_clock::now();
@@ -26,7 +28,10 @@ void spawn_boulders_system(Registry &r) {
 
     if (std::chrono::duration_cast<std::chrono::seconds>(current_time - last_spawn_time).count() >= spawn_interval) {
         last_spawn_time = current_time;
-        int boulder_radius = 200;
+        // Le rayon sert à la fois de hitbox et de hauteur d'apparition.
+        // À 200, un astéroïde touchait le joueur à quatre cents unités de
+        // distance, bien avant que son sprite ne l'approche.
+        const int boulder_radius = 60;
         int random_x = x_dist(gen);
         auto boulder = r.spawn_entity();
         r.add_component(boulder, Boulder());

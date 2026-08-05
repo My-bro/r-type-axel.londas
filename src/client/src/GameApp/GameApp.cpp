@@ -31,6 +31,9 @@
 #include <thread>
 #include <sstream>
 
+/** Vide par défaut : voir la déclaration dans GameApp.hpp. */
+std::function<void()> GameApp::onRestart;
+
 void initializeOverlayTexts(Gameoverlay& overlay, const sf::Vector2f& screenSize, const sf::Font& font);
 void initializeOverlayElements(Gameoverlay& overlay, const sf::Vector2f& screenSize, sf::Texture *texturePilot);
 bool initialiseTexture(TextureHandler& textureHandler);
@@ -66,6 +69,15 @@ void GameApp::getInputs(NetworkClient &client) {
     if (sf::Keyboard::isKeyPressed(keyMap["SHOOT"])) {
         auto message = ProtocolClient::serializeInput(SHOOT);
         client.sendMessage(message);
+
+        // Le bruitage part à la touche, pas au paquet : le serveur ne dit
+        // pas au client qu'il a tiré, et attendre l'aller-retour rendrait
+        // le tir mou. playSound s'auto-limite à un son toutes les 200 ms,
+        // soit précisément la cadence de ShootCooldown — la touche
+        // maintenue ne fait donc pas de rafale sonore.
+        if (_music != nullptr) {
+            _music->playSound("shoot", 0.4f);
+        }
     }
 }
 
@@ -147,7 +159,9 @@ void GameApp::processInputs() {
     }
 
     // Send keyboard inputs to server
-    if (_client) {
+    // Uniquement en jeu : sur l'écran de fin, la socket vit encore mais
+    // tirer n'aurait plus de sens — et le bruitage partirait quand même.
+    if (_client && _state == ClientGameState::GAME) {
         getInputs(_client.value());
     }
 }
@@ -189,7 +203,30 @@ void GameApp::update() {
 
             _worldText_->element.setString("World\n " + std::to_string(Input_pack.level));
 
-            _hp = Input_pack.players[0].health;
+            // Le tic qui suit la mort du joueur ne porte plus aucun vaisseau :
+            // deaths_players_system a retiré l'entité, et le serveur envoie
+            // encore un paquet avant de constater la défaite. Lire players[0]
+            // sur un vecteur vide arrêtait net le client, exactement à
+            // l'instant où l'on perdait.
+            if (!Input_pack.players.empty()) {
+                _hp = Input_pack.players[0].health;
+            }
+
+            // Ce paquet est le dernier : la boucle de partie s'arrête juste
+            // après l'avoir émis. Sans le lire, le client restait sur la
+            // dernière image, figé sur les points de vie qui lui restaient.
+            if (_state == ClientGameState::GAME && Input_pack.outcome != PLAYING) {
+                _outcome = Input_pack.outcome;
+                _state = ClientGameState::GAME_OVER;
+
+                auto &title = std::dynamic_pointer_cast<OverlayElementTemplate<sf::Text>>(_gameOver.at("Title"))->element;
+                title.setString(_outcome == WON ? "VICTOIRE" : "GAME OVER");
+                _gameOver.at("Title")->setColor(_outcome == WON ? sf::Color::Yellow : sf::Color::Red);
+
+                if (_music != nullptr) {
+                    _music->playSound("gameover");
+                }
+            }
         }
     }
 
@@ -223,6 +260,49 @@ void GameApp::update() {
     _options.useHook("HorizontalSliderMusic");
     _options.useHook("HorizontalSliderEffect");
     _options.useHook("ScaleValue");
+    _gameOver.useHook("DropDown");
+    _gameOver.useHook("Replay");
+    _gameOver.useHook("Quit");
+    _gameOver.useHook("Arrow");
+}
+
+void GameApp::clearEntities()
+{
+    for (Displayable *data : {&_PlayerData, &_PlayerBulletData, &_PlayerLaserData,
+                              &_LaserCollectableData, &_HealthCollectableData,
+                              &_MobData, &_MobBulletData, &_TurretData, &_TurretBulletData,
+                              &_BoulderData, &_BossData, &_BossBulletData}) {
+        data->clear();
+    }
+}
+
+void GameApp::restartSession()
+{
+    // La session précédente est close des deux côtés : la socket est
+    // relâchée, et avec elle les paquets encore en file. Les garder ferait
+    // rejouer la fin de la partie précédente sur la suivante.
+    _serverCom.reset();
+    _client.reset();
+    clearEntities();
+
+    _outcome = PLAYING;
+    _gameStartInitialized = false;
+    _hp = 200;
+
+    // La cible WebAssembly remonte ici son serveur embarqué.
+    if (onRestart) {
+        onRestart();
+    }
+
+    // Le panneau des salons refuse un second clic tant qu'il se croit déjà
+    // utilisé : sans cela, choisir une session ne répondrait plus.
+    _selectLobby._action_clicked = false;
+    _state = ClientGameState::SELECT_LOBBY;
+    refreshLobbies();
+
+    if (_music != nullptr) {
+        _music->changeMusic("asset/sound/menu_music.wav");
+    }
 }
 
 void GameApp::render() {
@@ -255,6 +335,8 @@ void GameApp::render() {
     _options.draw(_window);
     _choosePlayer.draw(_window);
     _selectLobby.draw(_window);
+    // En dernier : l'écran de fin passe au-dessus de tout le reste.
+    _gameOver.draw(_window);
 
     _window.display();
 }

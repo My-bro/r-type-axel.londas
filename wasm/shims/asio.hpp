@@ -15,6 +15,15 @@
 ** Le rôle d'une socket se déduit du port auquel elle se lie : le client se
 ** lie au port 0 (éphémère), le serveur à un port choisi. Chacun lit ainsi
 ** la file que l'autre alimente.
+**
+** Deux destinations, donc, selon ce que la page a demandé :
+**
+**   - sans relais, le bus mémoire et le serveur embarqué — c'est le local ;
+**   - avec un relais, un lien WebSocket par socket cliente, ouvert vers le
+**     port de la partie choisie — c'est le multijoueur en ligne.
+**
+** Le serveur, lui, reste toujours sur le bus : il ne tourne dans le module
+** qu'en local.
 */
 
 #ifndef WASM_SHIM_ASIO_HPP_
@@ -24,11 +33,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <vector>
 
 #include "net_bus.hpp"
+#include "net_link.hpp"
 
 namespace asio {
 
@@ -157,7 +169,7 @@ class udp {
 
                 void open(const udp &) { _open = true; }
                 bool is_open() const { return _open; }
-                void close() { _open = false; }
+                void close() { _open = false; _link.reset(); }
                 void non_blocking(bool value) { _nonBlocking = value; }
                 bool non_blocking() const { return _nonBlocking; }
 
@@ -169,13 +181,13 @@ class udp {
                     _isServer = local.port() != 0;
                 }
 
-                std::size_t send_to(const const_buffer &data, const endpoint &)
+                std::size_t send_to(const const_buffer &data, const endpoint &to)
                 {
                     error_code ignored;
-                    return send_to(data, endpoint(), 0, ignored);
+                    return send_to(data, to, 0, ignored);
                 }
 
-                std::size_t send_to(const const_buffer &data, const endpoint &,
+                std::size_t send_to(const const_buffer &data, const endpoint &to,
                                     int /*flags*/, error_code &error)
                 {
                     error.clear();
@@ -185,8 +197,16 @@ class udp {
                     }
 
                     const auto *bytes = static_cast<const std::uint8_t *>(data.data());
-                    rtype::wasm::Datagram datagram(bytes, bytes + data.size());
 
+                    if (useRelay()) {
+                        // Le port de destination identifie la partie : c'est
+                        // celui que le joueur a choisi dans la liste des salons.
+                        openLink(to.port());
+                        _link->send(bytes, data.size());
+                        return data.size();
+                    }
+
+                    rtype::wasm::Datagram datagram(bytes, bytes + data.size());
                     auto &bus = rtype::wasm::NetBus::instance();
                     if (_isServer)
                         bus.sendToClient(std::move(datagram));
@@ -206,10 +226,19 @@ class udp {
                                          int /*flags*/, error_code &error)
                 {
                     error.clear();
-                    auto &bus = rtype::wasm::NetBus::instance();
 
-                    auto datagram = _isServer ? bus.receiveFromClient()
-                                              : bus.receiveFromServer();
+                    // Le lien n'existe qu'à partir du premier envoi : avant
+                    // cela, il n'y a de toute façon rien à recevoir.
+                    std::optional<rtype::wasm::Datagram> datagram;
+                    if (useRelay()) {
+                        if (_link)
+                            datagram = _link->receive();
+                    } else {
+                        auto &bus = rtype::wasm::NetBus::instance();
+                        datagram = _isServer ? bus.receiveFromClient()
+                                             : bus.receiveFromServer();
+                    }
+
                     if (!datagram) {
                         // Rien en attente : c'est would_block, pas une erreur.
                         error = error::would_block;
@@ -222,9 +251,24 @@ class udp {
                 }
 
             private:
+                /** Le serveur embarqué ne sort jamais du module : il reste au bus. */
+                bool useRelay() const
+                {
+                    return !_isServer && rtype::wasm::isOnline();
+                }
+
+                void openLink(unsigned short port)
+                {
+                    if (_link)
+                        return;
+                    _link = std::make_unique<rtype::wasm::WsLink>(
+                        "udp=" + std::to_string(port));
+                }
+
                 bool _open{false};
                 bool _nonBlocking{false};
                 bool _isServer{false};
+                std::unique_ptr<rtype::wasm::WsLink> _link;
         };
 
         static udp v4() { return udp{}; }

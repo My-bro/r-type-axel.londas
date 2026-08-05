@@ -149,9 +149,18 @@ namespace server_protocol {
         float animation_speed = 1.0f;
     };
 
+    /** Où en est la partie, dit à chaque tic plutôt que deviné. */
+    enum Outcome : uint8_t {
+        PLAYING = 0,
+        LOST = 1,
+        WON = 2
+    };
+
     struct packet {
         uint16_t message_id;
         uint8_t level;
+        /** Voir Outcome. Le client s'en sert pour l'écran de fin. */
+        uint8_t outcome = PLAYING;
 
         uint8_t player_count;
         std::vector<PlayerData> players;
@@ -210,7 +219,10 @@ namespace server_protocol {
         RIGHT,
         UP,
         DOWN,
-        SHOOT
+        SHOOT,
+        /** Datagramme vide ou illisible. Ajouté en fin d'énumération pour
+         *  ne décaler aucune des valeurs qui circulent déjà. */
+        NONE
     };
 }
 
