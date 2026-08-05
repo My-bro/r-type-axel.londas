@@ -3,6 +3,10 @@
 # Construction en deux temps : l'image finale ne porte que le binaire et ses
 # bibliothèques d'exécution, pas la chaîne de compilation ni les sources.
 #
+# « Ses bibliothèques » comprend celles que le projet construit lui-même :
+# l'ECS est déclarée SHARED dans src/ecs/CMakeLists.txt, et CPM produit SFML
+# et yaml-cpp en .so. Toutes voyagent donc avec le binaire.
+#
 # Le serveur lie SFML — il sait afficher une fenêtre de débogage — même quand
 # il tourne sans écran. Les bibliothèques X11 doivent donc être présentes à
 # l'exécution, sans qu'aucun serveur X ne soit lancé pour autant.
@@ -33,6 +37,17 @@ RUN cmake -S . -B build \
         -DBUILD_FLAPPY_BIRD=OFF \
     && cmake --build build -j "$(nproc)"
 
+# Le binaire ne part pas seul : rtype_ecs est déclarée SHARED, et CPM
+# construit SFML comme yaml-cpp en bibliothèques partagées. Elles sont
+# rassemblées ici plutôt que copiées une par une — leur emplacement dépend de
+# la disposition interne de CPM, qui n'a pas à être écrite en dur.
+#
+# cp -a préserve les liens de version (libsfml-graphics.so -> .so.2.6 -> .so.2.6.2),
+# et cpm_cache est écarté : il contient les binaires Android précompilés de SFML.
+RUN mkdir -p /out/lib \
+    && find build -name "*.so*" -not -path "*/cpm_cache/*" -exec cp -a {} /out/lib/ \; \
+    && ls -1 /out/lib
+
 # ---------------------------------------------------------------- runtime
 
 FROM debian:bookworm-slim AS runtime
@@ -45,6 +60,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && useradd --system --create-home --shell /usr/sbin/nologin rtype
 
 WORKDIR /app
+
+# Les bibliothèques maison — ECS, SFML, yaml-cpp — que l'éditeur de liens a
+# laissées dynamiques. Sans elles le binaire ne démarre pas : « librtype_ecs.so.1:
+# cannot open shared object file ». ldconfig les déclare au chargeur, /usr/local/lib
+# faisant déjà partie des chemins qu'il consulte sur Debian.
+COPY --from=build /out/lib/ /usr/local/lib/
+RUN ldconfig
 
 # Le serveur lit configuration_files/server.ini depuis son répertoire courant.
 COPY --from=build /src/r-type_server /app/r-type_server
