@@ -256,14 +256,18 @@ void GameApp::render() {
     _window.display();
 }
 
+void GameApp::tick() {
+    if (!_roomClient->isConnected) {
+        _roomClient->connectToServer();
+    }
+    processInputs();
+    update();
+    render();
+}
+
 void GameApp::run() {
     while (_window.isOpen()) {
-        if (!_roomClient->isConnected) {
-            _roomClient->connectToServer();
-        }
-        processInputs();
-        update();
-        render();
+        tick();
     }
 
     if (_ramboumVideo) {

@@ -41,32 +41,63 @@ Correspondances notables :
 | `sf::Music` / `sf::Sound`   | `Mix_Music` / `Mix_Chunk` |
 | `isKeyPressed`              | `SDL_GetKeyboardState` — même modèle par scrutation |
 
+## Le transport
+
+Client et serveur tenant dans le même module, il n'y a plus de réseau : le
+transport se réduit à deux files de datagrammes (`wasm/shims/net_bus.hpp`).
+
+`wasm/shims/asio.hpp` reproduit les neuf symboles d'asio et les sept méthodes
+de socket que `NetworkClient.cpp` utilise, branchés sur ce bus — `send_to` y
+dépose un datagramme, `receive_from` en retire un. **Le protocole ne change
+pas d'un octet**, et `NetworkClient.cpp` compile sans modification.
+
+Deux composants ont un shim dédié, faute d'équivalent navigateur :
+
+| Remplacé      | Pourquoi                                                                |
+| ------------- | ----------------------------------------------------------------------- |
+| `ServerCom`   | écoutait le socket sur un `std::thread` ; lit maintenant le bus directement |
+| `CRoomClient` | sockets TCP POSIX et `sleep_for(2s)` bloquants ; annonce un salon local unique |
+| `Video`       | décodeur maison multi-thread sur 56 Mo de frames ; inerte, voir plus bas |
+
 ## État
 
+Le client **démarre, rend et atteint l'écran de sélection de personnage**
+dans un navigateur.
+
 ```
-15 / 20 fichiers du client compilent contre le shim, sans modification.
- 5 / 20 échouent, tous sur asio.hpp — la couche réseau.
+22 / 22 fichiers compilent          rtype.wasm   2,8 Mo
+                                    rtype.js     179 Ko
+                                    rtype.data   6,2 Mo
 ```
 
-Deux `#include` manquants ont été ajoutés au passage (`<vector>` dans
-MusicHandler, `<algorithm>` dans Video) : la libstdc++ les fournissait par
-inclusion transitive, pas la libc++ d'Emscripten.
+Il manque le serveur pour que la partie démarre vraiment : le client attend
+des paquets que personne n'émet encore. `src/server` fait 7 188 lignes, tourne
+déjà sans fenêtre (`window_flag`) et n'utilise asio que dans `network/` — il
+se compile donc dans le même module, sa boucle devenant un tic à 20 Hz appelé
+depuis la frame du client.
 
-## Reste à faire
+## Les cinématiques
 
-1. **Réseau simulé.** `NetworkClient` (asio UDP) et `ServerCom`
-   (`std::thread`) n'ont pas d'équivalent navigateur. À remplacer par une
-   simulation en processus produisant les mêmes `packet`.
-2. **Boucle principale.** `GameApp::run` devient une fonction de frame passée
-   à `emscripten_set_main_loop`.
-3. **Assets.** 142 Mo aujourd'hui, dont 75 de son et 56 de vidéo. Les sprites
-   ne pèsent que 1,6 Mo : le gameplay tient, le reste demande réencodage ou
-   suppression.
+`VideoComponent` décode des centaines de frames JPEG sur plusieurs threads,
+synchronisées sur une piste MP3. Beau morceau en natif, intransposable ici :
+`std::thread` exige SharedArrayBuffer et des en-têtes COOP/COEP, et les
+cinématiques pèsent 56 Mo quand une balise `<video>` fait le même travail
+pour une fraction de ça.
 
-## Compiler le shim
+Le shim garde l'interface et ne fait rien : l'écran de sélection reste
+navigable, sans ses aperçus animés. Les cinématiques se montrent à côté, en
+`<video>`, hors du binaire.
+
+## Corrections de portabilité
+
+Trois choses que la libstdc++ pardonnait et que la libc++ d'Emscripten a
+révélées : `<vector>` manquant dans MusicHandler, `<algorithm>` dans Video, et
+`u_int16_t` — une graphie BSD — dans componantInitialisation.
+
+## Compiler
 
 ```bash
 source ~/emsdk/emsdk_env.sh
-em++ -std=c++23 -O2 -c wasm/src/sfml_sdl.cpp -o /tmp/sfml_sdl.o \
-    -Iwasm/shims -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sUSE_SDL_TTF=2 -sUSE_SDL_MIXER=2
+./wasm/pack-assets.sh      # 135 Mo -> 6,8 Mo
+./wasm/build.sh            # -> wasm/build/rtype.{js,wasm,data}
 ```

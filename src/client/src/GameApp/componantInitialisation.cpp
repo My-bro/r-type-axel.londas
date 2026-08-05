@@ -553,7 +553,7 @@ void GameApp::initializeOverlayLobby(void)
         }
 
         for (int i = 0; i < _lobbyList.size(); i++) {
-            if (_lobbyList[i] == static_cast<u_int16_t>(KO)) {
+            if (_lobbyList[i] == static_cast<uint16_t>(KO)) {
                 break;
             }
             std::string lobby_name = "Lobby " + std::to_string(i);
@@ -566,7 +566,7 @@ void GameApp::initializeOverlayLobby(void)
     _selectLobby.addHook("LobbyInteraction", [this]() {
         sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
         for (int i = 0; i < _lobbyList.size(); i++) {
-            if (_lobbyList[i] == static_cast<u_int16_t>(KO)) {
+            if (_lobbyList[i] == static_cast<uint16_t>(KO)) {
                 break;
             }
             std::string lobby_name = "Lobby " + std::to_string(i);

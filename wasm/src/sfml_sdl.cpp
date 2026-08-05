@@ -139,6 +139,33 @@ bool ensureSdl()
 
 SDL_Color toSdl(const Color &c) { return SDL_Color{c.r, c.g, c.b, c.a}; }
 
+/**
+ * Le build web embarque les sons réencodés en MP3 — 75 Mo de WAV n'ont rien
+ * à faire dans un navigateur. Le code de jeu continue de demander des .wav ;
+ * on retombe donc sur le .mp3 de même nom quand le premier est absent.
+ */
+bool fileExists(const std::string &path)
+{
+    SDL_RWops *probe = SDL_RWFromFile(path.c_str(), "rb");
+    if (!probe)
+        return false;
+    SDL_RWclose(probe);
+    return true;
+}
+
+std::string audioPath(const std::string &requested)
+{
+    if (fileExists(requested))
+        return requested;
+
+    const std::size_t dot = requested.find_last_of('.');
+    if (dot == std::string::npos)
+        return requested;
+
+    const std::string alternative = requested.substr(0, dot) + ".mp3";
+    return fileExists(alternative) ? alternative : requested;
+}
+
 }
 
 // ==================================================================== Clock
@@ -752,7 +779,8 @@ bool SoundBuffer::loadFromFile(const std::string &path)
         return false;
 
     auto data = std::make_shared<priv::ChunkData>();
-    data->chunk = Mix_LoadWAV(path.c_str());
+    const std::string resolved = priv::audioPath(path);
+    data->chunk = Mix_LoadWAV(resolved.c_str());
     if (!data->chunk) {
         std::cerr << "Mix_LoadWAV(" << path << "): " << Mix_GetError() << '\n';
         return false;
@@ -804,7 +832,8 @@ bool Music::openFromFile(const std::string &path)
         return false;
 
     auto data = std::make_shared<priv::MusicData>();
-    data->music = Mix_LoadMUS(path.c_str());
+    const std::string resolved = priv::audioPath(path);
+    data->music = Mix_LoadMUS(resolved.c_str());
     if (!data->music) {
         std::cerr << "Mix_LoadMUS(" << path << "): " << Mix_GetError() << '\n';
         return false;

@@ -42,6 +42,15 @@ public:
 
     void run(); // Main loop
 
+    /**
+     * @brief Une itération de la boucle de jeu.
+     *
+     * Extraite de run() pour que la cible WebAssembly puisse la confier à
+     * emscripten_set_main_loop : un navigateur ne peut pas être bloqué dans
+     * un while, il faut lui rendre la main à chaque frame.
+     */
+    void tick();
+
 private:
     // Window & View
     sf::RenderWindow _window;

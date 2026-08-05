@@ -98,20 +98,22 @@ void NetworkClient::sendMessage(std::vector<uint8_t> message)
  */
 std::vector<uint8_t> NetworkClient::receiveMessage()
 {
-    try
-    {
-        std::vector<uint8_t> buffer(BUFFER_SIZE);
-        size_t bytes_received = socket.receive_from(asio::buffer(buffer), destination);
-        if (bytes_received > 0) {
-            buffer.resize(bytes_received);
-            return buffer;
-        } else {
-            throw ClientWrongReceive();
-        }
+    std::vector<uint8_t> buffer(BUFFER_SIZE);
+    asio::error_code error;
+    size_t bytes_received = socket.receive_from(asio::buffer(buffer), destination, 0, error);
+
+    // Rien à lire sur une socket non bloquante : ce n'est pas une erreur.
+    // Le signaler serait même nuisible, la fonction étant appelée à chaque
+    // frame — la sortie d'erreur y passerait son temps.
+    if (error == asio::error::would_block || error == asio::error::try_again)
+        return {};
+
+    if (error || bytes_received == 0) {
+        if (error)
+            std::cerr << ClientWrongReceive() << '\n';
+        return {};
     }
-    catch (const std::exception& e)
-    {
-        std::cerr << ClientWrongReceive() << '\n';
-        return std::vector<uint8_t>();
-    }
+
+    buffer.resize(bytes_received);
+    return buffer;
 }

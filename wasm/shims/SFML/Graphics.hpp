@@ -186,6 +186,8 @@ class Text : public Drawable, public Transformable {
         enum Style { Regular = 0, Bold = 1, Italic = 2, Underlined = 4, StrikeThrough = 8 };
 
         Text() = default;
+        Text(const std::string &string, const Font &font, unsigned int characterSize = 30)
+            : _font(&font), _string(string), _characterSize(characterSize) {}
 
         void setFont(const Font &font) { _font = &font; _dirty = true; }
         const Font *getFont() const { return _font; }
