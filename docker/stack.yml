@@ -37,11 +37,19 @@ services:
       # faire traverser un équilibreur à ces datagrammes.
       endpoint_mode: dnsrr
     healthcheck:
-      test: ["CMD-SHELL", "pgrep r-type_server > /dev/null || exit 1"]
+      # Une connexion au port des salons, et rien d'autre : l'image n'a ni
+      # curl ni netcat, et /dev/tcp est une extension de bash — d'où `bash`
+      # explicitement, `sh` étant dash ici.
+      #
+      # Le test précédent appelait `pgrep`, que debian-slim ne contient pas :
+      # il échouait donc à tous les coups, Swarm déclarait la tâche malade et
+      # la redémarrait sans fin. D'où un service à 0/1 et des journaux vides,
+      # le serveur n'ayant jamais le temps d'écrire quoi que ce soit.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 20s
 
   relay:
     image: ghcr.io/my-bro/rtype-relay:latest
