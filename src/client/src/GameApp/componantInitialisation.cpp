@@ -433,6 +433,45 @@ void GameApp::initializeOverlaySelecPlayer(void)
     sf::Text FlowerManText = sf::Text("FlowerMan", font, 40);
     _choosePlayer.addElement("FlowerManText", FlowerManText, sf::Color::Yellow, 0, {1100, 950}, [](sf::Text& text) {});
 
+    // Flèche de survol : le pointage se fait sur l'aperçu vidéo, mais la
+    // flèche se place à gauche du nom — c'est lui qui porte la lecture.
+    sf::Sprite playerArrow;
+    if (_textureHandler.getTexture("arrow") != nullptr) {
+        playerArrow.setTexture(*_textureHandler.getTexture("arrow"));
+        // 130x43 à cette échelle, pour des libellés de 40 pt.
+        playerArrow.setScale(0.15f, 0.15f);
+    }
+    _choosePlayer.addElement("Arrow", playerArrow, sf::Color::Transparent, 0, {0, 0}, [](sf::Sprite&) {});
+    _choosePlayer.addHook("Arrow", [this]() {
+        const sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
+
+        const std::pair<std::shared_ptr<Video>, std::string> entries[] = {
+            {_ramboumVideo, "RamboumText"},
+            {_kwangaVideo, "KwangaManText"},
+            {_evilDoctorVideo, "EvilDoctorText"},
+            {_flowerManVideo, "FlowerManText"},
+        };
+
+        auto &arrow = _choosePlayer.at("Arrow");
+        for (const auto &[video, label] : entries) {
+            if (video == nullptr) {
+                continue;
+            }
+            if (video->getSprite().getGlobalBounds().contains(worldPos)) {
+                try {
+                    auto &text = _choosePlayer.at(label);
+                    arrow->updateRelativePosition(
+                        {text->relativePosition.x - 155.f, text->relativePosition.y + 2.f});
+                    arrow->setColor(sf::Color::Yellow);
+                    return;
+                } catch (const std::out_of_range &) {
+                    // Libellé absent : rien à pointer.
+                }
+            }
+        }
+        arrow->setColor(sf::Color::Transparent);
+    });
+
     _backGroundVideo = std::make_shared<Video>("asset/video/parsed/StarBackground_parsed", SOUNDSTATUS::SOUND_OFF, VIDEOSTATUS::WITH_LOOP, SPAWNSTATUS::DISPLAY , 5, 25);
     _backGroundVideo->setScale(3, 3);
     _backGroundVideo->Play();
@@ -523,7 +562,8 @@ void GameApp::initializeOverlayLobby(void)
 {
     _selectLobby = Gameoverlay(sf::Vector2f(370, -1000));
 
-    _selectLobby.addElement("CreateLobby", sf::Text("Add a session", font, 80), sf::Color::Yellow, 0, {100, 50}, [](sf::Text& text) {});
+    // Corps réduit : à 80, « Add a session » débordait sur son voisin.
+    _selectLobby.addElement("CreateLobby", sf::Text("Add a session", font, 55), sf::Color::Yellow, 0, {100, 50}, [](sf::Text& text) {});
     _selectLobby.addHook("CreateLobby", [this]() {
         sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
         auto& text = std::dynamic_pointer_cast<OverlayElementTemplate<sf::Text>>(_selectLobby.at("CreateLobby"))->element;
@@ -542,9 +582,47 @@ void GameApp::initializeOverlayLobby(void)
         }
     });
 
-    // Décalé : « Add a session » est plus long que « Add » et venait mordre
-    // sur ce libellé.
-    _selectLobby.addElement("RefreshText", sf::Text("Refresh", font, 80), sf::Color::Yellow, 0, {760, 50}, [](sf::Text& text) {});
+    _selectLobby.addElement("RefreshText", sf::Text("Refresh", font, 55), sf::Color::Yellow, 0, {650, 50}, [](sf::Text& text) {});
+
+    // Flèche de survol, comme au menu principal : elle se place à gauche de
+    // l'entrée pointée et disparaît quand rien ne l'est. Un seul hook s'en
+    // charge — les hooks vivent dans une unordered_map, leur ordre d'appel
+    // n'est donc pas garanti.
+    sf::Sprite lobbyArrow;
+    if (_textureHandler.getTexture("arrow") != nullptr) {
+        lobbyArrow.setTexture(*_textureHandler.getTexture("arrow"));
+        // La source fait 866x288 : à 0,18 elle mesure 156x52, accordée à un
+        // libellé de 55 pt.
+        lobbyArrow.setScale(0.18f, 0.18f);
+    }
+    _selectLobby.addElement("Arrow", lobbyArrow, sf::Color::Transparent, 0, {0, 0}, [](sf::Sprite&) {});
+    _selectLobby.addHook("Arrow", [this]() {
+        const sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
+
+        std::vector<std::string> targets = {"CreateLobby", "RefreshText"};
+        for (std::size_t i = 0; i < _lobbyList.size(); i++) {
+            if (_lobbyList[i] == static_cast<uint16_t>(KO)) {
+                break;
+            }
+            targets.push_back("Lobby " + std::to_string(i));
+        }
+
+        auto &arrow = _selectLobby.at("Arrow");
+        for (const auto &name : targets) {
+            try {
+                auto &item = _selectLobby.at(name);
+                if (item->getGlobalBounds().contains(worldPos)) {
+                    arrow->updateRelativePosition(
+                        {item->relativePosition.x - 180.f, item->relativePosition.y + 8.f});
+                    arrow->setColor(sf::Color::Yellow);
+                    return;
+                }
+            } catch (const std::out_of_range &) {
+                // L'entrée a disparu entre deux rafraîchissements.
+            }
+        }
+        arrow->setColor(sf::Color::Transparent);
+    });
     _selectLobby.addHook("RefreshText", [this]() {
         sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
         auto& text = std::dynamic_pointer_cast<OverlayElementTemplate<sf::Text>>(_selectLobby.at("RefreshText"))->element;

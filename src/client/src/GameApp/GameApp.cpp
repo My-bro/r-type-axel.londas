@@ -215,6 +215,9 @@ void GameApp::update() {
     _selectLobby.useHook("RefreshLobby");
     _selectLobby.useHook("LobbyInteraction");
     _choosePlayer.useHook("VideoPlayerSelection");
+    // Flèches de survol : les hooks ne tournent que si on les appelle.
+    _selectLobby.useHook("Arrow");
+    _choosePlayer.useHook("Arrow");
     _options.useHook("Close");
     _options.useHook("DropDown");
     _options.useHook("HorizontalSliderMusic");
