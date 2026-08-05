@@ -465,11 +465,16 @@ void GameApp::initializeOverlaySelecPlayer(void)
 
         // std::vector<std::shared_ptr<Video>> videos = {_ramboumVideo};
         if (_choosePlayer.getPosition().y >= 0) {
+            // getGlobalBounds travaille en coordonnées monde (1920x1080),
+            // _mousePosition en pixels fenêtre (960x540) : sans conversion,
+            // la zone testée était deux fois trop petite et décalée.
+            const sf::Vector2f worldMouse = _window.mapPixelToCoords(_mousePosition);
+
             for (auto &video : videos) {
                 if (video == nullptr) {
                     continue;
                 }
-                if (video->getSprite().getGlobalBounds().contains(_mousePosition.x, _mousePosition.y) ) {
+                if (video->getSprite().getGlobalBounds().contains(worldMouse)) {
                     // if (_music != nullptr) {
                     //     _music->playSound("hover");
                     // }

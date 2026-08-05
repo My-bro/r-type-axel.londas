@@ -78,7 +78,8 @@ em++ \
     -sENVIRONMENT=web \
     -sALLOW_MEMORY_GROWTH=1 \
     -sINITIAL_MEMORY=64MB \
-    -sEXPORTED_RUNTIME_METHODS='["callMain","FS"]' \
+    -sEXPORTED_RUNTIME_METHODS='["callMain","FS","ccall"]' \
+    -sEXPORTED_FUNCTIONS='["_main","_rtype_set_volume"]' \
     -o "$OUT_DIR/rtype.js"
 
 echo

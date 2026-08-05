@@ -745,6 +745,39 @@ void RectangleShape::draw(RenderWindow &target) const
     if (!win)
         return;
 
+    // Un rectangle tourné ne peut pas passer par SDL_RenderFillRect, qui ne
+    // connaît que les rectangles alignés sur les axes. On calcule donc les
+    // quatre coins et on les envoie en deux triangles — sans quoi les traits
+    // obliques de l'interface s'afficheraient à l'horizontale.
+    if (_rotation != 0.f && _fillColor.a > 0) {
+        const float radians = _rotation * 3.14159265358979f / 180.f;
+        const float cosine = std::cos(radians);
+        const float sine = std::sin(radians);
+
+        const auto corner = [&](float localX, float localY) {
+            const float dx = (localX - _origin.x) * _scale.x;
+            const float dy = (localY - _origin.y) * _scale.y;
+            return SDL_FPoint{
+                _position.x + dx * cosine - dy * sine - win->viewOrigin.x,
+                _position.y + dx * sine + dy * cosine - win->viewOrigin.y,
+            };
+        };
+
+        const SDL_FPoint points[4] = {
+            corner(0.f, 0.f), corner(_size.x, 0.f),
+            corner(_size.x, _size.y), corner(0.f, _size.y),
+        };
+        const SDL_Color tint = priv::toSdl(_fillColor);
+
+        SDL_Vertex vertices[4];
+        for (int i = 0; i < 4; ++i)
+            vertices[i] = SDL_Vertex{points[i], tint, SDL_FPoint{0.f, 0.f}};
+
+        const int indices[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(win->renderer, nullptr, vertices, 4, indices, 6);
+        return;
+    }
+
     const float x = _position.x - _origin.x * _scale.x - win->viewOrigin.x;
     const float y = _position.y - _origin.y * _scale.y - win->viewOrigin.y;
     const SDL_FRect rect{x, y, _size.x * _scale.x, _size.y * _scale.y};
@@ -872,4 +905,21 @@ SoundSource::Status Music::getStatus() const
     return Mix_PausedMusic() ? Paused : Playing;
 }
 
+}
+
+/**
+ * Volume maître de l'audio SDL, en pourcentage.
+ *
+ * Exposé à la page : un jeu embarqué dans un portfolio doit pouvoir se taire
+ * sans qu'on aille chercher son menu d'options. Les cinématiques étant des
+ * balises <video>, c'est le JavaScript qui les règle de son côté.
+ */
+extern "C" void rtype_set_volume(int percent)
+{
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+
+    const int level = percent * MIX_MAX_VOLUME / 100;
+    Mix_VolumeMusic(level);
+    Mix_Volume(-1, level);
 }

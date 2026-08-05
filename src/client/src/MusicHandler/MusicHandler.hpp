@@ -48,7 +48,7 @@ public:
 private:
     sf::Music backgroundMusic;
     int _effectsVolume = 1;
-    int _backgroundVolume = 5;
+    int _backgroundVolume = 2;
     std::map<std::string, std::shared_ptr<sf::SoundBuffer>> soundBuffers;
     std::vector<std::shared_ptr<sf::Sound>> sounds; // Store sounds to keep them alive while playing
     std::map<std::string, std::chrono::steady_clock::time_point> lastPlayTime;
