@@ -7,6 +7,7 @@
 
 #include "Server.hpp"
 
+#include <algorithm>
 #include <chrono>
 
 Server::Server(bool windows) : _windows(windows) {}
@@ -30,11 +31,43 @@ void Server::createLobby(unsigned short port)
 
 std::vector<unsigned short> Server::getLobbiesPorts() const
 {
+    std::lock_guard<std::mutex> lock(this->_finishedMutex);
+
     std::vector<unsigned short> ports;
     for (auto &thread : this->_threads) {
+        // Un salon dont la partie est finie n'est plus une session à
+        // rejoindre : l'annoncer enverrait le joueur sur un serveur mort.
+        if (std::find(this->_finished.begin(), this->_finished.end(), thread.first)
+            != this->_finished.end()) {
+            continue;
+        }
         ports.push_back(thread.first);
     }
     return ports;
+}
+
+std::vector<unsigned short> Server::collectFinishedLobbies()
+{
+    std::vector<unsigned short> done;
+    {
+        std::lock_guard<std::mutex> lock(this->_finishedMutex);
+        done.swap(this->_finished);
+    }
+
+    for (unsigned short port : done) {
+        auto it = this->_threads.find(port);
+        if (it == this->_threads.end()) {
+            continue;
+        }
+        // Le fil a signalé sa fin juste avant de rendre la main : le joindre
+        // ne coûte rien, et sans cela son objet resterait à vie dans la table.
+        if (it->second.joinable()) {
+            it->second.join();
+        }
+        this->_threads.erase(it);
+        std::cout << "Lobby " << port << " closed, port released" << std::endl;
+    }
+    return done;
 }
 
 bool Server::isRunning() const
@@ -105,6 +138,13 @@ void Server::startGame(unsigned short port, bool window_flag)
     }
     if (reg.get_class_instance<GameState>().getLose()) {
         std::cout << "You lose" << std::endl;
+    }
+
+    // Dernier geste du fil : signaler que ce salon n'a plus lieu d'être. Le
+    // serveur de salons le retirera de la liste et récupérera son port.
+    {
+        std::lock_guard<std::mutex> lock(this->_finishedMutex);
+        this->_finished.push_back(port);
     }
 }
 
@@ -202,6 +242,9 @@ void Server::setupGame(Registry &reg, bool window_flag)
 
     // LEVEL 1 //
     spawn_players_system(reg);
+    // Puis à chaque tic : un joueur qui rejoint après le montage de la
+    // partie doit recevoir son vaisseau, sinon il regarde jouer l'autre.
+    reg.add_system(spawn_players_system);
     spawn_mobs_level_1_system(reg);
 
     if (window_flag) {

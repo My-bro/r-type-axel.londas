@@ -142,6 +142,14 @@ void CRoomServer::handleClientMessage(int client_socket, const std::vector<uint1
     if (message.empty()) {
         return;
     }
+
+    // Avant toute réponse : les parties finies rendent leur port, qui
+    // redevient disponible pour une nouvelle session. Sans cela, la liste
+    // des ports se vidait une fois pour toutes et « Add a session » cessait
+    // de répondre au bout de onze parties.
+    for (unsigned short port : _game_manager.collectFinishedLobbies()) {
+        _ports.push_back(port);
+    }
     if (message[0] == static_cast<uint16_t>(PORT)) {
         if (getListPort().empty()) {
             std::vector<uint16_t> response = {KO};
@@ -150,6 +158,13 @@ void CRoomServer::handleClientMessage(int client_socket, const std::vector<uint1
             sendMessage(client_socket, getListPort());
         }
     } else if (message[0] == static_cast<uint16_t>(ADD)) {
+        // Plus de port libre : le dire, plutôt que de lire back() sur un
+        // vecteur vide — ce qui arrivait après onze sessions.
+        if (_ports.empty()) {
+            std::cerr << "No port left for a new lobby" << std::endl;
+            sendMessage(client_socket, {static_cast<uint16_t>(KO)});
+            return;
+        }
         _game_manager.createLobby(_ports.back());
         _ports.pop_back();
         std::vector<uint16_t> response = {OK};

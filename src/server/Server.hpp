@@ -13,6 +13,7 @@
     #include <iostream>
     #include <unordered_map>
     #include <thread>
+    #include <mutex>
     #include <vector>
     #include <atomic>
     #include "systems/systems.hpp"
@@ -27,6 +28,19 @@ class Server {
         void createLobby(unsigned short port);
         std::vector<unsigned short> getLobbiesPorts() const;
         bool isRunning() const;
+
+        /**
+         * @brief Récupère les salons dont la partie s'est achevée.
+         *
+         * Rend leurs ports, joint leurs fils et les retire de la liste. Sans
+         * cela une session finie restait annoncée indéfiniment, et son port
+         * était perdu — au bout de onze parties, plus aucune n'était
+         * créable.
+         *
+         * À appeler depuis le fil qui gère les salons, lui seul touchant à
+         * la table des fils.
+         */
+        std::vector<unsigned short> collectFinishedLobbies();
 
         /** Une partie se joue à deux. */
         static constexpr std::size_t MAX_PLAYERS = 2;
@@ -70,6 +84,13 @@ class Server {
         void waitForPlayers(Registry &reg);
 
         std::unordered_map<unsigned short, std::thread> _threads;
+
+        /** Ports signalés par les parties qui viennent de s'achever. */
+        std::vector<unsigned short> _finished;
+        /** Seule protection nécessaire : _finished est le seul champ que les
+         *  fils de partie écrivent. */
+        mutable std::mutex _finishedMutex;
+
         std::atomic<bool> _running = true;
         bool _windows;
 };

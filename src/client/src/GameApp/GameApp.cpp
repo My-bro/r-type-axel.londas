@@ -180,7 +180,19 @@ void GameApp::update() {
 
     // Check for new packets
     if (_serverCom) {
-        std::optional<packet> received_pack = _serverCom->getPacket();
+        // La file est vidée jusqu'au dernier paquet, et non lue au
+        // compte-gouttes.
+        //
+        // Un seul paquet était consommé par image. Tant que le client tourne
+        // plus vite que les vingt tics du serveur, cela suffit ; dès qu'il
+        // ralentit — un onglet en arrière-plan, une image longue — les
+        // paquets s'accumulent et le client se met à afficher un monde vieux
+        // de plusieurs secondes, qu'il ne rattrape jamais. Le retard se voyait
+        // comme un jeu qui saccade.
+        std::optional<packet> received_pack;
+        while (auto next = _serverCom->getPacket()) {
+            received_pack = std::move(next);
+        }
         if (received_pack.has_value()) {
             packet Input_pack = received_pack.value();
             // _PlayerLifeData.setLife(Input_pack.players);
