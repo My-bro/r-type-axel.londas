@@ -1,5 +1,6 @@
 wasm/build/
 wasm/assets/
+wasm/web/
 *.o
 r-type_client
 r-type_server

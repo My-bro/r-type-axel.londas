@@ -38,7 +38,11 @@ done < <(
         | grep -vE "src/client/main\.cpp|ServerCom/ServerCom\.cpp|TCP/CRoomClient\.cpp|VideoComponent/" \
         | sort
 )
-SRC+=("$ROOT/wasm/src/sfml_sdl.cpp" "$ROOT/wasm/main_wasm.cpp")
+SRC+=(
+    "$ROOT/wasm/src/sfml_sdl.cpp"
+    "$ROOT/wasm/src/video_wasm.cpp"
+    "$ROOT/wasm/main_wasm.cpp"
+)
 
 # L'ordre compte : wasm/shims/client passe avant les sources d'origine pour
 # que ServerCom.hpp et CRoomClient.hpp se résolvent vers les shims.
