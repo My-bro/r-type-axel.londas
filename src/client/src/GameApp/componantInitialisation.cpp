@@ -511,11 +511,19 @@ void GameApp::initializeOverlaySelecPlayer(void)
 }
 
 
+/** Relit la liste des salons auprès du serveur de rooms. */
+void GameApp::refreshLobbies()
+{
+    if (_roomClient && _roomClient->isConnected) {
+        _lobbyList = _roomClient->Refresh();
+    }
+}
+
 void GameApp::initializeOverlayLobby(void)
 {
     _selectLobby = Gameoverlay(sf::Vector2f(370, -1000));
 
-    _selectLobby.addElement("CreateLobby", sf::Text("Add", font, 80), sf::Color::Yellow, 0, {100, 50}, [](sf::Text& text) {});
+    _selectLobby.addElement("CreateLobby", sf::Text("Add a session", font, 80), sf::Color::Yellow, 0, {100, 50}, [](sf::Text& text) {});
     _selectLobby.addHook("CreateLobby", [this]() {
         sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
         auto& text = std::dynamic_pointer_cast<OverlayElementTemplate<sf::Text>>(_selectLobby.at("CreateLobby"))->element;
@@ -523,6 +531,10 @@ void GameApp::initializeOverlayLobby(void)
             std::cout << "Create Lobby clicked" << std::endl;
             if (_roomClient->isConnected) {
                 _roomClient->CreateLobby();
+                // La session n'est pas listée dans la foulée : on rafraîchit
+                // trois secondes plus tard, le temps que le serveur l'inscrive.
+                _lobbyRefreshPending = true;
+                _lobbyRefreshClock.restart();
             }
             if (_music != nullptr) {
                 _music->playSound("selected");
@@ -530,20 +542,15 @@ void GameApp::initializeOverlayLobby(void)
         }
     });
 
-    _selectLobby.addElement("RefreshText", sf::Text("Refresh", font, 80), sf::Color::Yellow, 0, {600, 50}, [](sf::Text& text) {});
+    // Décalé : « Add a session » est plus long que « Add » et venait mordre
+    // sur ce libellé.
+    _selectLobby.addElement("RefreshText", sf::Text("Refresh", font, 80), sf::Color::Yellow, 0, {760, 50}, [](sf::Text& text) {});
     _selectLobby.addHook("RefreshText", [this]() {
         sf::Vector2f worldPos = _window.mapPixelToCoords(_mousePosition);
         auto& text = std::dynamic_pointer_cast<OverlayElementTemplate<sf::Text>>(_selectLobby.at("RefreshText"))->element;
         if (text.getGlobalBounds().contains(worldPos) && sf::Mouse::isButtonPressed(sf::Mouse::Left)) {
             std::cout << "Refresh clicked" << std::endl;
-            if (_roomClient->isConnected) {
-                _lobbyList = _roomClient->Refresh();
-            }
-            if (_lobbyList.size() > 0 && _lobbyList[0] != static_cast<uint16_t>(KO)) {
-                _biggestNumberLobby = 0;
-            } else {
-                _biggestNumberLobby = _lobbyList.size();
-            }
+            refreshLobbies();
             if (_music != nullptr) {
                 _music->playSound("selected");
             }
@@ -551,12 +558,19 @@ void GameApp::initializeOverlayLobby(void)
     });
 
     _selectLobby.addHook("RefreshLobby", [this]() {
+        // Rafraîchissement différé demandé par la création d'une session.
+        if (_lobbyRefreshPending && _lobbyRefreshClock.getElapsedTime().asSeconds() >= 3.f) {
+            _lobbyRefreshPending = false;
+            refreshLobbies();
+        }
+
         // delete every lobby
         for (int i = 0; i < _biggestNumberLobby; i++) {
             std::string lobby_name = "Lobby " + std::to_string(i);
             _selectLobby.deleteElement(lobby_name);
         }
 
+        int created = 0;
         for (int i = 0; i < _lobbyList.size(); i++) {
             if (_lobbyList[i] == static_cast<uint16_t>(KO)) {
                 break;
@@ -565,7 +579,11 @@ void GameApp::initializeOverlayLobby(void)
             std::string string_content = lobby_name + " Port: " + std::to_string(_lobbyList[i]);
             sf::Text text(string_content , font, 80);
             _selectLobby.addElement(lobby_name, text, sf::Color::Yellow, 0, {150, static_cast<float>(350 + (i * 150))}, [](sf::Text& text) {});
+            created++;
         }
+        // Le compteur se tient là où les entrées sont créées : il servait
+        // auparavant à en supprimer un nombre qui ne correspondait pas.
+        _biggestNumberLobby = created;
     });
 
     _selectLobby.addHook("LobbyInteraction", [this]() {

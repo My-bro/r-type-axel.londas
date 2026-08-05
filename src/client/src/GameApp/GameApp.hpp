@@ -112,7 +112,17 @@ private:
     std::unordered_map<std::string, std::string> _clientSettings;
 
     std::vector<uint16_t> _lobbyList;
+    /** Nombre d'entrées de salon actuellement affichées, à retirer au prochain rafraîchissement. */
     int _biggestNumberLobby = 0;
+
+    /**
+     * Créer une session ne la fait pas apparaître tout de suite : le serveur
+     * a besoin d'un instant. On programme donc un rafraîchissement différé
+     * plutôt que de laisser l'utilisateur cliquer « Refresh » à l'aveugle.
+     */
+    sf::Clock _lobbyRefreshClock;
+    bool _lobbyRefreshPending = false;
+    void refreshLobbies();
 
     std::shared_ptr<OverlayElementTemplate<sf::Text>> _musicVolumeText;
     int _selectedPlayer = 1;
