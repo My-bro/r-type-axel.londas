@@ -129,32 +129,60 @@ rend jamais — même quand la partie est finie et que son fil s'est arrêté.
 Après onze sessions, « Add a session » ne répond donc plus, et les salons
 morts restent affichés.
 
-En attendant que les ports soient recyclés proprement, un redémarrage
-quotidien remet le compteur à zéro. Sur la machine, en tant que root :
+Les ports finissent bien par revenir — une partie terminée rend le sien —,
+mais un salon abandonné sans conclusion garde le sien jusqu'au redémarrage.
+D'où un redémarrage quotidien, déclaré dans la pile :
 
-```bash
-echo '0 5 * * * root docker service update --force rtype_server >/dev/null 2>&1' > /etc/cron.d/rtype-restart
+```yaml
+command: ["timeout", "86400", "/app/r-type_server"]
 ```
 
-Cinq heures du matin : personne ne joue, et le service repart en une
-quinzaine de secondes. Le relais n'a pas besoin d'être touché — il rouvre
-ses ponts à la demande, et une partie en cours à cette heure-là serait de
-toute façon interrompue par le serveur.
+Le serveur s'arrête au bout de vingt-quatre heures, `restart_policy` le
+relève, et tout repart d'une table propre. `timeout` vient de coreutils : il
+est déjà dans l'image, rien à installer.
 
-Si la pile a été déployée sous un autre nom que `rtype`, adapter
-`rtype_server` en conséquence : `docker service ls` donne les noms réels.
+Ni cron sur l'hôte, ni `/var/run/docker.sock` montée dans un conteneur —
+cette dernière solution, courante, revient à confier les droits root de la
+machine à un service qui n'en a besoin que pour se redémarrer lui-même.
+
+Le relais n'est pas concerné : il ne retient rien et rouvre ses ponts à la
+demande.
+
+### Viser une heure précise
+
+Le compte à rebours part du dernier déploiement : l'heure du redémarrage
+dérive donc au fil des semaines. Si un joueur se fait couper une partie,
+une ligne de cron sur l'hôte cale l'arrêt sur une heure creuse :
+
+```bash
+echo '0 5 * * * root docker service update --force deploy-r-type-server_server >/dev/null 2>&1' > /etc/cron.d/rtype-restart
+```
+
+Le nom du service est celui de la pile suivi de `_server` ;
+`docker service ls` donne les noms réels.
 
 ## Vérifier
 
 ```bash
-curl https://rtype.bazarbe.live/health         # doit répondre « ok »
-docker service logs -f rtype_relay
+curl https://rtype.bazarbe.live/health                  # doit répondre « ok »
+docker service logs -f deploy-r-type-server_relay
+docker service logs -f deploy-r-type-server_server
 ```
 
 Le relais journalise chaque pont qu'il ouvre — `pont tcp ouvert vers
 server:8080` quand un joueur entre dans les salons, `pont udp ouvert vers
 server:8100` quand il rejoint une partie. Deux lignes qui disent que le
 chemin complet fonctionne.
+
+Le serveur, lui, annonce son écoute au démarrage puis chaque arrivée :
+`Player 10.0.1.7:49955 joined on slot 2`. C'est le moyen le plus sûr de
+vérifier qu'une image récente tourne — Swarm épingle `latest` à une
+empreinte au déploiement, et un tag qui bouge ne le déplace pas :
+
+```bash
+docker service update --force --image ghcr.io/my-bro/rtype-server:latest \
+    deploy-r-type-server_server
+```
 
 ## Construction
 

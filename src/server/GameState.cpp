@@ -7,6 +7,8 @@
 
 #include "GameState.hpp"
 
+#include <algorithm>
+
 GameState::GameState() {}
 
 bool GameState::getWin() const
@@ -37,4 +39,22 @@ std::size_t GameState::getLevel() const
 void GameState::incrementLevel()
 {
     this->_level++;
+}
+
+void GameState::noteSpawned(const std::string &client)
+{
+    if (!hasSpawned(client)) {
+        this->_spawned.push_back(client);
+    }
+}
+
+bool GameState::hasSpawned(const std::string &client) const
+{
+    return std::find(this->_spawned.begin(), this->_spawned.end(), client)
+        != this->_spawned.end();
+}
+
+bool GameState::anySpawned() const
+{
+    return !this->_spawned.empty();
 }

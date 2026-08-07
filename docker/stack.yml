@@ -28,8 +28,30 @@ services:
     image: ghcr.io/my-bro/rtype-server:latest
     networks:
       - rtype
+
+    # Redémarrage quotidien : le serveur s'arrête au bout de vingt-quatre
+    # heures et Swarm le relève aussitôt.
+    #
+    # C'est ce que fait `timeout`, qui vient de coreutils et se trouve donc
+    # déjà dans l'image. Ni cron sur l'hôte, ni socket Docker montée dans un
+    # conteneur — cette dernière reviendrait à lui confier les droits root de
+    # la machine pour redémarrer un jeu.
+    #
+    # Aucune substitution de shell ici, volontairement : les `$` d'un
+    # stack.yml traversent une interpolation dont le résultat se vérifie mal
+    # avant déploiement, et une erreur de syntaxe ferait boucler le conteneur
+    # sans un mot.
+    #
+    # Conséquence assumée : l'heure du redémarrage suit celle du dernier
+    # déploiement et dérive donc au fil des semaines. Pour libérer des ports
+    # de salon, cela suffit ; pour viser une heure creuse précise, la ligne
+    # de cron reste documentée dans README.md.
+    command: ["timeout", "86400", "/app/r-type_server"]
+
     deploy:
       restart_policy:
+        # `any` et non `on-failure` : timeout rend 124, mais une partie finie
+        # proprement rendrait 0, et le service doit repartir dans les deux cas.
         condition: any
       # dnsrr plutôt que la VIP par défaut : `server` résout alors droit sur
       # la tâche, sans passer par IPVS. Le jeu est en UDP et le serveur

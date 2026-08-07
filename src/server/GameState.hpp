@@ -9,6 +9,8 @@
     #define GAMESTATE_HPP_
 
     #include <cstddef>
+    #include <string>
+    #include <vector>
     #include <SFML/Graphics.hpp>
 
 /**
@@ -64,11 +66,34 @@ class GameState {
          */
         void incrementLevel();
 
+        /**
+         * @brief Retient qu'un client a reçu son vaisseau dans cette partie.
+         *
+         * La liste ne s'efface pas à la mort : un joueur mort reste un joueur
+         * servi. Sans cette mémoire, le système d'apparition — qui ne voit
+         * que les vaisseaux vivants — prenait un mort pour un nouvel arrivant
+         * et le ressuscitait au tic suivant, indéfiniment.
+         */
+        void noteSpawned(const std::string &client);
+
+        /** Vrai si ce client a déjà eu un vaisseau, vivant ou mort. */
+        bool hasSpawned(const std::string &client) const;
+
+        /**
+         * @brief Vrai dès qu'un joueur est apparu.
+         *
+         * Une partie qui n'a encore vu personne n'est pas une partie perdue :
+         * c'est une partie qui n'a pas commencé.
+         */
+        bool anySpawned() const;
+
     private:
         bool _win = false; /**< Tracks whether the game has been won. */
         bool _lose = false; /**< Tracks whether the game has been lost. */
         std::size_t _level = 1; /**< Tracks the current level of the game. */
         std::size_t _score = 0; /**< Tracks the player's score. */
+        /** Clients servis depuis le début de la partie. Deux au plus. */
+        std::vector<std::string> _spawned;
 };
 
 #endif /* !GAMESTATE_HPP_ */

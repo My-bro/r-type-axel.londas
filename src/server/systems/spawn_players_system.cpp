@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <ecs/Registry.hpp>
+#include "../GameState.hpp"
 #include "../network/NetworkServer.hpp"
 #include "../components/Player.hpp"
 #include "../components/NetworkPlayer.hpp"
@@ -33,9 +34,11 @@
  * plus tard que l'autre trouvait la partie déjà montée, et restait sans
  * vaisseau. À deux, on n'en voyait qu'un.
  *
- * Le système est idempotent : il compare les clients connus aux
- * NetworkPlayer déjà présents et ne comble que les manques, en réutilisant
- * les places laissées libres par les morts.
+ * Un client n'est servi qu'une fois par partie, et la mémoire de ce service
+ * vit dans GameState — pas dans les vaisseaux vivants. Un mort reste un
+ * joueur servi : le lire sur les NetworkPlayer présents revenait à prendre
+ * un disparu pour un nouvel arrivant et à le ressusciter au tic suivant,
+ * indéfiniment, ce qui faisait osciller la partie entre défaite et reprise.
  */
 void spawn_players_system(Registry &r)
 {
@@ -48,18 +51,17 @@ void spawn_players_system(Registry &r)
 
     const auto ids = r.get_class_instance<NetworkServer>().getClientIds();
     auto &network_players = r.get_components<NetworkPlayer>();
+    GameState &state = r.get_class_instance<GameState>();
 
-    std::vector<std::string> served;
     std::vector<std::size_t> taken;
     for (std::size_t i = 0; i < network_players.size(); ++i) {
         if (network_players[i]) {
-            served.push_back(network_players[i].value().getPlayerId());
             taken.push_back(network_players[i].value().getMiniId());
         }
     }
 
     for (const auto &id : ids) {
-        if (std::find(served.begin(), served.end(), id) != served.end()) {
+        if (state.hasSpawned(id)) {
             continue;
         }
 
@@ -88,6 +90,7 @@ void spawn_players_system(Registry &r)
         r.add_component(player, ShootCooldown(0.2));
         r.add_component(player, BasicCanon());
         r.add_component(player, Drawable("src/server/assets/player.png"));
+        state.noteSpawned(id);
 
         std::cout << "Player " << id << " joined on slot " << slot + 1 << std::endl;
     }

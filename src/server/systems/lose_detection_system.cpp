@@ -12,11 +12,21 @@
 
 void lose_detection_system(Registry &r, SparseArray<Player> &players)
 {
+    GameState &state = r.get_class_instance<GameState>();
+
+    // Une partie qui n'a encore vu personne n'est pas perdue : elle n'a pas
+    // commencé. Le premier tic précède parfois l'arrivée du premier
+    // vaisseau, et la défaite tombait alors avant le début — le salon se
+    // refermait aussitôt, pour rouvrir et recommencer.
+    if (!state.anySpawned()) {
+        return;
+    }
+
     for (std::size_t i = 0; i < players.size(); i++) {
         auto &player = players[i];
         if (player) {
             return;
         }
     }
-    r.get_class_instance<GameState>().setLose(true);
+    state.setLose(true);
 }
